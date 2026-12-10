@@ -2,7 +2,7 @@
 # Part of mandate
 
 build:
-    @aiken build
+    @aiken build --trace-level compact
     @cp -f plutus.json ../blueprint/plutus.json
 
 test:
