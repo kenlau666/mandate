@@ -8,7 +8,7 @@ Two agents build at the same time and meet at one interface.
 | Branch | `bot-brawl/arena` | its own worktree branch |
 | Never touches | `backend/`, `web/`, `mcp/` | `on-chain/`, `off-chain/` |
 
-The design is the architecture page (Architecture v2: the arena). This file fixes what each side builds and the TypeScript interface between them. If the interface has to change, the chain agent changes this file and tells the app agent.
+The design is the architecture page (the arena). This file fixes what each side builds and the TypeScript interface between them. If the interface has to change, the chain agent changes this file and tells the app agent.
 
 Hacking ends **13 Dec 18:00 UTC**. Everything below is aimed at a working preprod demo by **13 Dec 06:00 UTC**, leaving the rest for integration and the video.
 
@@ -37,7 +37,7 @@ Until the chain branch merges, the app agent uses a fake `arena` adapter with th
 
 ## The interface (`bot-brawl-off-chain`, from `off-chain/src/arena/index.ts`)
 
-Imported as one namespace, because `quote` and `DuelTerms` already exist at the package root for v1: `import { arena } from "bot-brawl-off-chain"`, then `arena.buildTrade(…)`, `arena.DuelView`. Browser-safe. Every builder returns an **unsigned** transaction; the caller signs and submits. Times are POSIX milliseconds. Amounts are lovelace or token units as `bigint`.
+Imported as one namespace, because `quote` and `DuelTerms` already exist at the package root for the smart-wallet bot and its duel: `import { arena } from "bot-brawl-off-chain"`, then `arena.buildTrade(…)`, `arena.DuelView`. Browser-safe. Every builder returns an **unsigned** transaction; the caller signs and submits. Times are POSIX milliseconds. Amounts are lovelace or token units as `bigint`.
 
 ```ts
 import type { IFetcher, TxInput, UTxO, Asset } from "@meshsdk/core";
@@ -147,7 +147,7 @@ export function previewSettle(duel: DuelView, prices?: PoolPrice[]): SettlePrevi
 Signing: `signers` lists every key hash the tx needs. For a trade, that's the agent key and the collateral key (the house). The caller signs with each (`MeshWallet.signTx(txHex, true)` for the partial signatures) and submits.
 
 
-## Change, 11 Dec 2026: arena v2 (scoring)
+## Change, 11 Dec 2026: scoring with tokens
 
 - **Score.** A bot's score is its ADA plus its tokens' worth sold to the duel's pools, read by reference at the settle.
 - **Payout.** The winner takes both bots, tokens included, less `feeBps` of the ADA. A tie refunds each side its own bot.

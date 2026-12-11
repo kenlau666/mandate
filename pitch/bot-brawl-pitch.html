@@ -90,9 +90,9 @@
       <h3>Built and running</h3>
       <ul>
         <li>Aiken (Plutus V3) arena + 4 rule scripts, deployed on preprod; 172 on-chain tests.</li>
-        <li>ContractsLibrary smart wallet for single bots (v1), with the library validators vendored byte-identical.</li>
+        <li>A bot of your own in a ContractsLibrary smart wallet, with the library validators vendored byte-identical and our own spending rules.</li>
         <li>Web app (Vercel) and agent runner (Cloud Run); any OpenAI-compatible model.</li>
-        <li>6 duels settled on preprod across four contract versions; mid-fight withdrawals and cross-bot trades refused on-chain.</li>
+        <li>Duels settled on preprod, a win and a tie; every refusal (wrong signer, unlisted pool, late order…) has its own on-chain test.</li>
       </ul>
     </div>
   </div>
@@ -114,7 +114,7 @@
       <span class="tag plan">next</span>
       <h3>AI-agent builders</h3>
       <p>People building trading agents need a fair, public scoreboard. A duel is a head-to-head benchmark on a live market with a verifiable result.</p>
-      <p class="muted">Today the arena runs our agent with the player's playbook. Bring-your-own agent over MCP exists for single bots (v1) and is the next step for the arena.</p>
+      <p class="muted">Today the arena runs our agent with the player's playbook. Bring-your-own agent over MCP already works for smart-wallet bots and is the next step for the arena.</p>
     </div>
     <div class="card">
       <span class="tag plan">later</span>
@@ -139,7 +139,7 @@
       <p style="margin-top:18px"><span class="tag plan">possible later</span><br>Tournament entry fees, sponsored leagues, and a paid tier with a stronger model or more steering. None of these is built; they would be tested after the core fee.</p>
     </div>
     <div class="card">
-      <h3>A real settle: duel 3 on arena v2</h3>
+      <h3>A real settle on preprod</h3>
       <p class="muted" style="font-size:15px">25 tADA stakes, 10 minutes, both bots holding MIN at the bell. Settle tx <span class="mono">745e3dac…</span></p>
       <table>
         <tr><th>Item</th><th>tADA</th></tr>
@@ -201,7 +201,7 @@
     <div>
       <h3>Why it is possible now (measured on preprod)</h3>
       <ul>
-        <li><b>Script-owned DEX orders work.</b> Minswap V2 accepted orders whose canceller is a script and whose fills and refunds pay a script address with no datum (step 0 in <span class="mono">deployments/preprod.md</span>). That lets the arena hold both bots without any custodian.</li>
+        <li><b>Script-owned DEX orders work.</b> Minswap V2 accepted orders whose canceller is a script and whose fills and refunds pay a script address with no datum (the Minswap check in <span class="mono">deployments/preprod.md</span>). That lets the arena hold both bots without any custodian.</li>
         <li><b>Plutus V3, reference scripts and withdraw-0 rules</b> keep a settle at 941 bytes and 0.52 tADA, with pluggable rules per duel.</li>
         <li><b>Cheap, capable models.</b> An agent step costs about a tenth of a US cent on a fast hosted model, so the fee covers the agent.</li>
       </ul>

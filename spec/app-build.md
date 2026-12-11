@@ -1,6 +1,6 @@
 # App build plan (11–13 Dec 2026)
 
-The player-facing half of Bot Brawl v2 (the arena): backend, web, MCP. The
+The player-facing half of the Bot Brawl arena: backend, web, MCP. The
 chain half (`on-chain/`, `off-chain/src/arena/`) is the chain agent's; the two
 meet at the interface in [`arena-build.md`](arena-build.md). Until the real
 module lands, the app runs on an in-memory **fake arena** with the same
@@ -74,8 +74,8 @@ settle).
 | `GET /api/duels/:id/events` | — | SSE |
 | `POST /api/duels/:id/command` `{text}` | session, a player | the bot's latest command; wakes its decision |
 
-The old v1 routes stay; the old `POST /api/agents` (an agent key for a v1
-account) moves to `POST /api/agent-keys`.
+The smart-wallet bot's routes stay; its `POST /api/agents` (an agent key for a
+smart-wallet account) moves to `POST /api/agent-keys`.
 
 ### SSE events (`/api/duels/:id/events`)
 
@@ -93,7 +93,7 @@ Hash routes, so a challenge link works on Vercel and in dev:
 arena: both bots side by side (ADA large, tokens and their value small,
 actions left), a price sparkline, the countdown with the sell-only stretch and
 the cutoff marked, the trade feed with each agent's reasons, and a command
-box for your own bot. The v1 smart-wallet pages stay under `#/v1`.
+box for your own bot. The smart-wallet bot pages stay, linked from the footer.
 
 Wallets: any CIP-30 wallet (unchanged sign-in). On the fake arena the header
 also offers a **demo wallet** (a key made in the tab, in `sessionStorage`),
@@ -114,7 +114,7 @@ so two tabs are two players; fake txs are "signed" by adding the key hash.
 - Real signing of open/join in a CIP-30 wallet (partial sign, then the
   backend co-signs if the house is listed) is untested until then.
 
-## Arena v2 (11 Dec): score with tokens, winner takes all, grace
+## Change (11 Dec): score with tokens, winner takes all, grace
 
 - **Score** = a bot's ADA plus its tokens sold all at once to the duel's pool (`arena.readPrices` + `previewSettle(duel, prices)`). The runner reads the pools each tick; the snapshot's `scoreAda` drives the health bars and the lead, and the settle's `preview` fills `result.scoreA/B` and `tokensA/B`.
 - **Payout**: the winner takes both bots, ADA and every token, less 3% of the ADA; a tie (within 0.5% of the stake by score) returns each bot to its owner. The result screen shows the loser's tokens going to the winner.
