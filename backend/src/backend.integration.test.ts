@@ -75,7 +75,7 @@ async function utxosAt(provider: YaciProvider, address: string, atLeast: number)
     expect((await call("GET", "/api/me")).body.pkh).toBe(owner.pkh);
 
     // An agent key, held by the backend.
-    const agent = (await call("POST", "/api/agents")).body as { id: string; pkh: string; address: string };
+    const agent = (await call("POST", "/api/agent-keys")).body as { id: string; pkh: string; address: string };
 
     // There is no Minswap on a devnet: refs(owner) stands in for the order address.
     const standIn = { code: applyParamsToScript(validatorCode(TITLES.refs), [owner.pkh], "Mesh"), version: "V3" as const };

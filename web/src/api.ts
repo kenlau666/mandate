@@ -48,6 +48,7 @@ export interface Status {
   network: string;
   via: string;
   llm: { ready: boolean; model?: string };
+  arena: { mode: "fake" | "real" | "off"; house?: string };
   repoDir?: string;
 }
 
@@ -99,6 +100,8 @@ export interface AccountDetail extends AccountStatus {
 export type ActionResult = { ok: true; txHash: string; summary: string } | { ok: false; code?: string; reason: string; expect?: string };
 
 export const api = {
+  /** Any route, for the arena's client (arena-api.ts). */
+  raw: req,
   status: () => req<Status>("GET", "/api/status"),
   pools: () => req<PoolQuote[]>("GET", "/api/pools"),
   me: () => req<{ address: string; pkh: string }>("GET", "/api/me"),
@@ -111,7 +114,7 @@ export const api = {
   logout: () => req("POST", "/api/auth/logout").finally(session.clear),
   draft: (intent: string) =>
     req<{ draft: DraftRules; issues: string[]; prices: Record<string, number | null> }>("POST", "/api/draft", { intent }),
-  newAgent: () => req<{ id: string; pkh: string; address: string }>("POST", "/api/agents"),
+  newAgent: () => req<{ id: string; pkh: string; address: string }>("POST", "/api/agent-keys"),
   register: (body: { agentId: string; name: string; intent: string; payees: { label: string; address: string }[]; definition: AccountDefinition }) =>
     req<{ id: string }>("POST", "/api/accounts", body),
   accounts: () => req<(AccountStatus | { id: string; name: string; state: "unknown"; error: string })[]>("GET", "/api/accounts"),

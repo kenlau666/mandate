@@ -48,7 +48,100 @@ export interface ChatMessage {
   at: number;
 }
 
+// ------------------------------------------------------------ the arena (v2)
+
+/** An agent as the player knows it: a playbook drafted from their words. Off-chain only. */
+export interface Playbook {
+  id: string;
+  ownerPkh: string;
+  name: string;
+  /** The player's own words. */
+  words: string;
+  /** The rules the agent trades by, a few short lines. */
+  playbook: string;
+  /** For the no-LLM fallback. */
+  style: "momentum" | "dip" | "steady" | "degen";
+  aggression: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A bot's fresh agent key for one duel, sealed. Deleted once the duel is over. */
+export interface DuelKey {
+  id: string;
+  duelId?: string;
+  pkh: string;
+  address: string;
+  sealed: string;
+  createdAt: number;
+}
+
+export interface DuelSide {
+  ownerPkh: string;
+  ownerAddress: string;
+  agentId: string;
+  agentName: string;
+  keyId: string;
+  /** The agent key's hash, kept after the key is deleted. */
+  agentPkh: string;
+}
+
+export type DuelState = "signing" | "lobby" | "live" | "frozen" | "settling" | "settled" | "cancelling" | "cancelled" | "lost" | "abandoned";
+
+export interface DuelResult {
+  outcome: "a" | "b" | "tie";
+  /** Payouts and final ADA, lovelace as strings. */
+  payA: string;
+  payB: string;
+  fee: string;
+  finalA: string;
+  finalB: string;
+  /** Scores at the settle (ADA plus tokens at the pool's price), lovelace; tokens each bot held. */
+  scoreA?: string;
+  scoreB?: string;
+  tokensA?: string;
+  tokensB?: string;
+}
+
+export interface DuelRecord {
+  id: string;
+  mode: "fake" | "real";
+  createdAt: number;
+  stake: string;
+  lengthMs: number;
+  joinBy: number;
+  state: DuelState;
+  a: DuelSide;
+  b?: DuelSide;
+  /** Join attempts built but not yet submitted, by the joiner's key hash. */
+  pendingJoins: Record<string, DuelSide>;
+  bell?: number;
+  txs: Partial<Record<"open" | "join" | "settle" | "cancel" | "claimA" | "claimB", string>>;
+  botAddresses: Partial<Record<"a" | "b", string>>;
+  claimAfter: Partial<Record<"a" | "b", number>>;
+  result?: DuelResult;
+  updatedAt: number;
+}
+
+export interface DuelEvent {
+  id: number;
+  duelId: string;
+  at: number;
+  side?: "a" | "b";
+  kind: "decision" | "trade" | "skip" | "fill" | "merge" | "command" | "settle" | "cancel" | "claim" | "info" | "error";
+  title: string;
+  detail?: string;
+  txHash?: string;
+  code?: string;
+}
+
 interface Data {
+  playbooks: Playbook[];
+  duelKeys: DuelKey[];
+  duels: DuelRecord[];
+  duelEvents: DuelEvent[];
+  commands: Record<string, { text: string; at: number }[]>;
+  house?: { sealed: string; pkh: string; address: string };
   agents: AgentRecord[];
   accounts: AccountRecord[];
   events: FeedEvent[];
@@ -58,18 +151,33 @@ interface Data {
   nextEventId: number;
 }
 
+const EMPTY = (): Data => ({
+  playbooks: [],
+  duelKeys: [],
+  duels: [],
+  duelEvents: [],
+  commands: {},
+  agents: [],
+  accounts: [],
+  events: [],
+  chats: {},
+  tokens: {},
+  nextEventId: 1,
+});
+
 /** A small JSON-file store: enough for one backend process. */
 export class Store {
   private data: Data;
   private file: string;
   private listeners = new Set<(e: FeedEvent) => void>();
+  private duelListeners = new Set<(e: { duelId: string; event: string; data: unknown }) => void>();
 
   constructor(dir: string) {
     mkdirSync(dir, { recursive: true });
     this.file = join(dir, "store.json");
     this.data = existsSync(this.file)
-      ? { chats: {}, tokens: {}, ...JSON.parse(readFileSync(this.file, "utf8")) }
-      : { agents: [], accounts: [], events: [], chats: {}, tokens: {}, nextEventId: 1 };
+      ? { ...EMPTY(), ...JSON.parse(readFileSync(this.file, "utf8")) }
+      : EMPTY();
   }
 
   private save() {
@@ -128,5 +236,107 @@ export class Store {
   }
   token(hash: string) {
     return this.data.tokens[hash];
+  }
+
+  // ------------------------------------------------------------ the arena
+
+  playbooksOf(ownerPkh: string) {
+    return this.data.playbooks.filter((p) => p.ownerPkh === ownerPkh);
+  }
+  playbook(id: string) {
+    return this.data.playbooks.find((p) => p.id === id);
+  }
+  putPlaybook(p: Playbook) {
+    this.data.playbooks = [...this.data.playbooks.filter((x) => x.id !== p.id), p];
+    this.save();
+  }
+  deletePlaybook(id: string) {
+    this.data.playbooks = this.data.playbooks.filter((x) => x.id !== id);
+    this.save();
+  }
+
+  addDuelKey(k: DuelKey) {
+    this.data.duelKeys.push(k);
+    this.save();
+  }
+  duelKey(id: string) {
+    return this.data.duelKeys.find((k) => k.id === id);
+  }
+  bindDuelKey(id: string, duelId: string) {
+    const k = this.duelKey(id);
+    if (k) k.duelId = duelId;
+    this.save();
+  }
+  deleteDuelKeys(duelId: string) {
+    const before = this.data.duelKeys.length;
+    this.data.duelKeys = this.data.duelKeys.filter((k) => k.duelId !== duelId);
+    if (this.data.duelKeys.length !== before) this.save();
+    return before - this.data.duelKeys.length;
+  }
+  deleteDuelKey(id: string) {
+    this.data.duelKeys = this.data.duelKeys.filter((k) => k.id !== id);
+    this.save();
+  }
+
+  house() {
+    return this.data.house;
+  }
+  setHouse(h: { sealed: string; pkh: string; address: string }) {
+    this.data.house = h;
+    this.save();
+  }
+
+  duel(id: string) {
+    return this.data.duels.find((d) => d.id === id);
+  }
+  duels() {
+    return this.data.duels;
+  }
+  duelsOf(pkh: string) {
+    return this.data.duels.filter((d) => d.a.ownerPkh === pkh || d.b?.ownerPkh === pkh);
+  }
+  putDuel(d: DuelRecord) {
+    d.updatedAt = Date.now();
+    this.data.duels = [...this.data.duels.filter((x) => x.id !== d.id), d];
+    this.save();
+  }
+  /** Change a duel record in place and save. */
+  updateDuel(id: string, fn: (d: DuelRecord) => void) {
+    const d = this.duel(id);
+    if (!d) return undefined;
+    fn(d);
+    d.updatedAt = Date.now();
+    this.save();
+    return d;
+  }
+
+  addDuelEvent(e: Omit<DuelEvent, "id" | "at"> & { at?: number }): DuelEvent {
+    const event: DuelEvent = { ...e, id: this.data.nextEventId++, at: e.at ?? Date.now() };
+    this.data.duelEvents.push(event);
+    if (this.data.duelEvents.length > 20000) this.data.duelEvents.splice(0, 5000);
+    this.save();
+    this.emitDuel(e.duelId, "feed", event);
+    return event;
+  }
+  duelEvents(duelId: string, limit = 300) {
+    return this.data.duelEvents.filter((e) => e.duelId === duelId).slice(-limit);
+  }
+
+  addCommand(duelId: string, side: "a" | "b", text: string) {
+    const list = (this.data.commands[`${duelId}:${side}`] ??= []);
+    list.push({ text, at: Date.now() });
+    this.save();
+  }
+  lastCommand(duelId: string, side: "a" | "b") {
+    return this.data.commands[`${duelId}:${side}`]?.at(-1);
+  }
+
+  /** Live duel messages (snapshots, feed events) for SSE. Not stored. */
+  emitDuel(duelId: string, event: string, data: unknown) {
+    for (const l of this.duelListeners) l({ duelId, event, data });
+  }
+  onDuel(l: (m: { duelId: string; event: string; data: unknown }) => void) {
+    this.duelListeners.add(l);
+    return () => this.duelListeners.delete(l);
   }
 }

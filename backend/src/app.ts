@@ -19,6 +19,7 @@ import { AgentService } from "./agent.js";
 import { ATTACKS, type AttackKind, runAttack } from "./attacks.js";
 import { Auth, hashToken } from "./auth.js";
 import { type Chain, ROOT_DIR, settings } from "./config.js";
+import { type ArenaService, mountArena } from "./duels.js";
 import { type Keystore, newAgentKey } from "./keystore.js";
 import { agentTurn, draftRules, llmReady } from "./llm.js";
 import type { AccountRecord, Store } from "./store.js";
@@ -29,7 +30,7 @@ const replacer = (_k: string, v: unknown) => (typeof v === "bigint" ? v.toString
 const json = (c: Context, body: unknown, status = 200) =>
   c.body(JSON.stringify(body, replacer), status as never, { "content-type": "application/json" });
 
-export function createApp(chain: Chain, store: Store, keystore: Keystore) {
+export function createApp(chain: Chain, store: Store, keystore: Keystore, arenaSvc?: ArenaService) {
   const app = new Hono();
   const auth = new Auth();
   const svc = new AgentService(chain, store, keystore);
@@ -61,6 +62,8 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
       network: chain.network,
       via: chain.via,
       llm: llmReady() ? { ready: true, model: settings.llm.model } : { ready: false },
+      /** The arena (v2): "fake" (in memory, ARENA_FAKE=1), "real", or off. */
+      arena: arenaSvc ? { mode: arenaSvc.arena.mode, house: arenaSvc.house.address } : { mode: "off" },
       /** Where this checkout is, for the MCP setup line the web app shows (local runs only). */
       repoDir: process.env.K_SERVICE ? undefined : ROOT_DIR,
     }),
@@ -129,8 +132,8 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
     return json(c, { draft, issues, prices });
   });
 
-  /** A fresh agent key for an account the owner is about to create. */
-  app.post("/api/agents", async (c) => {
+  /** A fresh agent key for a v1 account the owner is about to create. (Was POST /api/agents, now the arena's agents.) */
+  app.post("/api/agent-keys", async (c) => {
     const me = owner(c);
     if (!me) return json(c, { error: "Sign in first" }, 401);
     const k = await newAgentKey(chain.networkId, chain.provider);
@@ -255,6 +258,10 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
     store.addToken(hashToken(token), a.rec.id);
     return json(c, { token });
   });
+
+  // ------------------------------------------------------------ the arena (v2)
+
+  mountArena(app, store, arenaSvc, owner, json);
 
   // ------------------------------------------------------------ MCP clients
 

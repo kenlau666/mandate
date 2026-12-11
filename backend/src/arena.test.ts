@@ -1,0 +1,247 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { KoiosProvider, MeshWallet, deserializeAddress } from "@meshsdk/core";
+import { describe, expect, it } from "vitest";
+
+import { createApp } from "./app.js";
+import { fakeArena } from "./arena.js";
+import { BATCHER_FEE, DEPOSIT, FakeArena, TRADE_FEE, TX_FEE, fakeSign } from "./arena-fake.js";
+import type { DuelView, OrderIntent } from "./arena-types.js";
+import type { Chain } from "./config.js";
+import { settings } from "./config.js";
+import { Keystore } from "./keystore.js";
+import { type MoveContext, fallbackMove } from "./playbook.js";
+import { Runner, loadHouse } from "./runner.js";
+import { Store } from "./store.js";
+
+const ADA = 1_000_000n;
+const temp = () => mkdtempSync(join(tmpdir(), "brawl-arena-"));
+const chain = { network: "preprod", networkId: 0, via: "koios", provider: new KoiosProvider("preprod"), builder: undefined as never, buildNetwork: "preprod" } as Chain;
+
+async function player() {
+  const brewed = MeshWallet.brew();
+  const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
+  const wallet = new MeshWallet({ networkId: 0, key: { type: "mnemonic", words } });
+  await wallet.init();
+  const address = await wallet.getChangeAddress();
+  return { wallet, address, pkh: deserializeAddress(address).pubKeyHash };
+}
+
+/** A backend on the fake arena with its own clock, two signed-in players and a tick. */
+async function rig(fillMs: [number, number], decide: (ctx: MoveContext) => Promise<{ action: "buy" | "sell" | "cancel" | "hold"; pct: number; reason: string; by: "llm" | "rules" }>) {
+  settings.llm.baseURL = ""; // no LLM: the rules decide
+  let t = Date.now();
+  const store = new Store(temp());
+  const keystore = new Keystore("test", temp());
+  const arena = fakeArena(chain, { now: () => t, seed: 11, blockMs: 1000, fillMs, lengthMs: 4 * 60_000 });
+  const house = await loadHouse(store, keystore, chain);
+  const runner = new Runner(arena, store, keystore, chain, house, { decide, decideMs: 6000 });
+  const { app } = createApp(chain, store, keystore, { arena, runner, house });
+
+  const signIn = async () => {
+    const p = await player();
+    const { nonce } = await (await app.request("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address: p.address }), headers: { "content-type": "application/json" } })).json();
+    const sig = await p.wallet.signData(Buffer.from(nonce).toString("hex"), p.address);
+    const { session } = await (await app.request("/api/auth/verify", { method: "POST", body: JSON.stringify({ address: p.address, ...sig }), headers: { "content-type": "application/json" } })).json();
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await app.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "content-type": "application/json", authorization: `Bearer ${session}` } });
+      const data = await res.json();
+      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${data.error}`);
+      return data;
+    };
+    return { ...p, call };
+  };
+  const [alice, bob] = await Promise.all([signIn(), signIn()]);
+  const tick = async (ms: number) => {
+    for (let i = 0; i < ms / 2000; i++) {
+      t += 2000;
+      await runner.tick();
+      await runner.idle();
+    }
+  };
+
+  return { app, store, arena, runner, alice, bob, tick, now: () => t };
+}
+
+describe("fake arena", () => {
+  it("opens, joins, trades, fills, merges and settles, and refuses what the arena refuses", async () => {
+    let t = 1_800_000_000_000;
+    const fake = new FakeArena({ now: () => t, seed: 1, blockMs: 1000, fillMs: [3000, 3000], lengthMs: 5 * 60_000 });
+    const lib = fake.lib();
+    const f = undefined as never;
+    const reg = undefined as never;
+    const [a, b, house] = await Promise.all([player(), player(), player()]);
+    const terms = lib.DEFAULT_TERMS(house.address);
+    const open = await lib.buildOpen({ fetcher: f, reg, wallet: { utxos: [], changeAddress: a.address }, terms, a: { key: a.pkh, agent: "aa", payout: a.address } });
+    await expect(fake.submit(open.txHex)).rejects.toThrow(/E_SIG/);
+    await fake.submit(fakeSign(open.txHex, a.pkh));
+    expect(await lib.getDuel(f, reg, open.duelId)).toBeUndefined(); // not landed yet
+    t += 1000;
+    let duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.status).toBe("lobby");
+    expect(duel.bots.a?.lovelace).toBe(25n * ADA);
+
+    const joinTx = await lib.buildJoin({ fetcher: f, reg, wallet: { utxos: [], changeAddress: b.address }, duel, b: { key: b.pkh, agent: "bb", payout: b.address }, now: t });
+    await fake.submit(fakeSign(joinTx.txHex, b.pkh));
+    t += 1000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.status).toBe("live");
+    expect(duel.bell).toBe(t + 5 * 60_000);
+
+    // A buys 10 ADA of tokens.
+    const pool = terms.rules.pools[0];
+    const q = await lib.quote(f, pool, "buy", 10n * ADA);
+    const buy: OrderIntent = { direction: "buy", amountIn: 10n * ADA, minReceive: (q * 99n) / 100n };
+    expect(lib.checkTrade(duel, "a", [{ ...buy, minReceive: q / 2n }], t, [q])).toContain("E_SLIP");
+    const trade = await lib.buildTrade({ fetcher: f, reg, duel, side: "a", orders: [buy], cancel: [], signer: "aa", collateral: { utxos: [], changeAddress: house.address }, now: t });
+    expect(trade.signers).toEqual(["aa", house.pkh]);
+    let signed = fakeSign(fakeSign(trade.txHex, "aa"), house.pkh);
+    await fake.submit(signed);
+    // The same bot UTxO cannot be spent twice.
+    const again = await lib.buildTrade({ fetcher: f, reg, duel, side: "a", orders: [buy], cancel: [], signer: "aa", collateral: { utxos: [], changeAddress: house.address }, now: t });
+    await expect(fake.submit(fakeSign(fakeSign(again.txHex, "aa"), house.pkh))).rejects.toThrow(/E_SPENT/);
+    t += 1000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.bots.a?.orders).toHaveLength(1);
+    t += 3000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.bots.a?.orders).toHaveLength(0);
+    expect(duel.bots.a?.fills).toHaveLength(1);
+    expect(BigInt(duel.bots.a!.tokens[0].quantity)).toBeGreaterThan(0n);
+
+    // Merge the fill; then the cutoff, the action limit, the bell and the grace.
+    const merge = await lib.buildMerge({ fetcher: f, reg, duel, side: "a", signer: "aa", collateral: { utxos: [], changeAddress: house.address }, now: t });
+    await fake.submit(fakeSign(fakeSign(merge.txHex, "aa"), house.pkh));
+    t += 1000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.bots.a?.fills).toHaveLength(0);
+    expect(duel.bots.a?.actions).toBe(2);
+    const small: OrderIntent = { direction: "buy", amountIn: 2n * ADA, minReceive: 1n };
+    expect(lib.checkTrade(duel, "a", [small], duel.bell! - 80_000)).toEqual([]); // no sell-only stretch in v2
+    const tokens = BigInt(duel.bots.a!.tokens[0].quantity);
+    expect(lib.checkTrade(duel, "a", [{ direction: "sell", amountIn: tokens, minReceive: 1n }], duel.bell! - 30_000)).toContain("E_CUTOFF");
+    expect(lib.checkTrade({ ...duel, bots: { ...duel.bots, a: { ...duel.bots.a!, actions: 12 } } } as DuelView, "a", [small], t)).toContain("E_ACTIONS");
+
+    // After the bell: the grace allows cancels and merges but no orders, and the settle waits for its end.
+    t = duel.bell! + 1;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.status).toBe("frozen");
+    expect(lib.checkTrade(duel, "a", [], t)).toEqual([]);
+    expect(lib.checkTrade(duel, "a", [small], t)).toContain("E_LATE");
+    await expect(lib.buildSettle({ fetcher: f, reg, duel, collateral: { utxos: [], changeAddress: house.address }, now: t })).rejects.toThrow(/E_BELL/);
+    t = duel.bell! + duel.terms.graceMs;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(lib.checkTrade(duel, "a", [], t)).toContain("E_LATE");
+
+    // The settle scores tokens at the pool's price; the winner takes both bots, tokens and all.
+    const prices = await lib.readPrices(f, duel.terms.rules.pools);
+    const preview = lib.previewSettle(duel, prices);
+    const adaA = 25n * ADA - TRADE_FEE - TX_FEE - (10n * ADA + DEPOSIT + BATCHER_FEE) + DEPOSIT;
+    expect(preview.scoreA).toBeGreaterThan(adaA + 5n * ADA); // the ~10 ADA of tokens (at the price then) count now
+    expect(lib.previewSettle(duel).scoreA).toBe(adaA); // without prices, tokens count 0
+    expect(preview.outcome).toBe("b"); // A paid the fees
+    const settle = await lib.buildSettle({ fetcher: f, reg, duel, collateral: { utxos: [], changeAddress: house.address }, now: t });
+    expect(settle.preview.outcome).toBe("b");
+    signed = fakeSign(settle.txHex, house.pkh);
+    await fake.submit(signed);
+    t += 1000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.status).toBe("settled");
+    const toB = fake.paid(open.duelId).find((p) => p.why === "settle" && p.address === b.address)!;
+    expect(toB.lovelace).toBe(preview.b);
+    expect(toB.tokens).toBe(tokens); // A's tokens too
+    expect(preview.b + preview.fee).toBe(adaA + 25n * ADA);
+  });
+
+  it("calls a tie within 0.5% of the stake", () => {
+    const fake = new FakeArena({ seed: 2 });
+    const terms = fake.lib().DEFAULT_TERMS("x");
+    const view = (a: bigint, b: bigint) => ({ terms, bots: { a: { lovelace: a }, b: { lovelace: b } } }) as unknown as DuelView;
+    expect(fake.previewSettle(view(25n * ADA, 25n * ADA + 100_000n)).outcome).toBe("tie");
+    const r = fake.previewSettle(view(25n * ADA, 26n * ADA));
+    expect(r).toEqual({ outcome: "b", scoreA: 25n * ADA, scoreB: 26n * ADA, a: 0n, b: 51n * ADA - (51n * ADA * 3n) / 100n, fee: (51n * ADA * 3n) / 100n });
+  });
+});
+
+describe("a whole duel through the API and the runner (fake arena, fast clock)", () => {
+  it("creates agents, opens, joins, trades with reasons, takes a command, settles and deletes the keys", async () => {
+    const { app, store, alice, bob, tick } = await rig([3000, 5000], async (ctx) => {
+      // A: buys at once, then follows its rules; B: plain rules.
+      if (ctx.agentName === "Alpha" && ctx.tokens === 0 && ctx.phase === "open" && ctx.pendingOrders === 0 && !ctx.command)
+        return { action: "buy" as const, pct: 60, reason: "Opening position.", by: "rules" as const };
+      return fallbackMove(ctx);
+    });
+
+    // 1. Agents.
+    const draft = await alice.call("POST", "/api/playbooks/draft", { words: "Ride the trend, all in when it pumps" });
+    expect(draft.by).toBe("rules");
+    const alpha = await alice.call("POST", "/api/agents", { ...draft, name: "Alpha", words: "Ride the trend" });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "buy the dip", playbook: "Buy dips.", style: "dip", aggression: 3 });
+    expect((await alice.call("GET", "/api/agents")).map((p: any) => p.name)).toEqual(["Alpha"]);
+    await expect(bob.call("GET", `/api/agents/${alpha.id}`)).rejects.toThrow(/404/);
+
+    // 2. Open (Alice signs once) and join (Bob signs once).
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
+    expect(open.signers).toContain(alice.pkh);
+    await expect(bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, bob.pkh) })).rejects.toThrow(/did not build/);
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    let duel = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    expect(duel.duel.state).toBe("lobby");
+    const keyA = store.duel(open.duelId)!.a.keyId;
+    expect(store.duelKey(keyA)?.duelId).toBe(open.duelId);
+    expect(store.duelKey(keyA)?.sealed).not.toMatch(/\s/);
+
+    await expect(alice.call("POST", `/api/duels/${open.duelId}/join`, { agentId: alpha.id })).rejects.toThrow(/You opened/);
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(2000);
+    duel = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    expect(duel.duel.state).toBe("live");
+    expect(duel.snapshot.sides.b.agentName).toBe("Beta");
+
+    // 3. It trades; Alice steers.
+    await tick(60_000);
+    await expect(bob.call("POST", `/api/duels/${open.duelId}/command`, { text: "x" })).resolves.toMatchObject({ side: "b" });
+    await alice.call("POST", `/api/duels/${open.duelId}/command`, { text: "sell everything now" });
+    await tick(6 * 60_000); // the bell, then 2 minutes of grace
+
+    // 4. Settled.
+    duel = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    if (process.env.SHOW) for (const e of duel.events) console.log(new Date(e.at).toISOString().slice(14, 19), e.side ?? "-", e.kind, e.title, e.detail ?? "", e.code ?? "");
+    const kinds = new Set(duel.events.map((e: any) => e.kind));
+    for (const k of ["decision", "trade", "fill", "merge", "command", "settle"]) expect(kinds, k).toContain(k);
+    expect(duel.events.find((e: any) => e.kind === "decision" && e.side === "a").title).toBe("Opening position.");
+    expect(duel.events.some((e: any) => e.kind === "decision" && e.side === "a" && /as my player said|told to sell|as told|asked/i.test(e.title))).toBe(true);
+    expect(duel.duel.state).toBe("settled");
+    const r = duel.duel.result;
+    expect(BigInt(r.payA) + BigInt(r.payB) + BigInt(r.fee)).toBe(BigInt(r.finalA) + BigInt(r.finalB));
+    expect(store.duelKey(keyA)).toBeUndefined();
+    expect(store.duelKey(store.duel(open.duelId)!.b!.keyId)).toBeUndefined();
+    expect((await alice.call("GET", "/api/duels"))[0].id).toBe(open.duelId);
+  }, 60_000);
+
+  it("cancels an unfilled order at the cutoff, so its ADA is home by the bell", async () => {
+    // The batcher never fills: A's opening buy is still pending at the cutoff.
+    const { app, alice, bob, tick } = await rig([1e9, 1e9], async (ctx) =>
+      ctx.agentName === "Alpha" && ctx.phase === "open" && ctx.pendingOrders === 0 && ctx.tokens === 0
+        ? { action: "buy", pct: 60, reason: "Opening position.", by: "rules" }
+        : { action: "hold", pct: 0, reason: "Waiting.", by: "rules" },
+    );
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Buy.", style: "momentum", aggression: 3 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(7 * 60_000);
+    const duel = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    expect(duel.events.some((e: any) => e.side === "a" && /^Cutoff: cancelled 1/.test(e.title))).toBe(true);
+    expect(duel.duel.state).toBe("settled");
+    // The buy and the cancel each cost a network fee; the order's whole value came back.
+    expect(BigInt(duel.duel.result.finalA)).toBe(25n * ADA - TRADE_FEE - TX_FEE);
+  }, 60_000);
+});
