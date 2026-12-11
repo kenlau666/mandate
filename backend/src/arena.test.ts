@@ -245,6 +245,33 @@ describe("a whole duel through the API and the runner (fake arena, fast clock)",
     expect(BigInt(duel.duel.result.finalA)).toBe(25n * ADA - TRADE_FEE - TX_FEE);
   }, 60_000);
 
+  it("keeps a pending order's value in the live score, and tells the AI the ADA a buy can spend", async () => {
+    // The batcher never fills, so A's buy stays pending.
+    const seen: MoveContext[] = [];
+    const { app, alice, bob, tick } = await rig([1e9, 1e9], async (ctx) => {
+      if (ctx.agentName === "Alpha") seen.push(ctx);
+      return ctx.agentName === "Alpha" && ctx.phase === "open" && ctx.pendingOrders === 0 && ctx.tokens === 0
+        ? { action: "buy", pct: 50, reason: "Opening position.", by: "rules" }
+        : { action: "hold", pct: 0, reason: "Waiting.", by: "rules" };
+    });
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Buy.", style: "momentum", aggression: 3 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(60_000);
+    const duel = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    const a = duel.snapshot.sides.a;
+    expect(a.orders.length).toBe(1);
+    // The marked UTxO alone is down by the order; the live score still counts the order's ADA.
+    expect(Number(a.lovelace) / 1e6).toBeLessThan(20);
+    expect(a.scoreAda).toBeGreaterThan(Number(a.lovelace) / 1e6 + Number(a.orders[0].amountIn) / 1e6 - 0.01);
+    // 25 ADA staked, 7.2 kept for fees and deposits: 17.8 free before the first buy.
+    expect(seen[0].freeAda).toBeCloseTo(17.8, 1);
+  }, 60_000);
+
   it("waits for the chain tip to pass the grace before settling, so the node takes it the first time", async () => {
     const { app, arena, alice, bob, tick, now } = await rig([3000, 5000], async () => ({ action: "hold", pct: 0, reason: "Waiting.", by: "rules" }));
     // The node's tip trails the wall clock by 30 s.

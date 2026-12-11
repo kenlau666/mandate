@@ -139,6 +139,8 @@ export interface MoveContext {
   ada: number;
   tokens: number;
   tokenValueAda: number;
+  /** ADA a buy can spend: the rest stays for the order's fees and deposits. */
+  freeAda?: number;
   price: number;
   /** Prices, oldest first, one every few seconds. */
   prices: number[];
@@ -187,6 +189,9 @@ export async function decideMove(ctx: MoveContext, timeoutMs = 45_000): Promise<
     ctx.command ? `PLAYER COMMAND: "${ctx.command}"` : "No command from your player.",
     `Phase: ${ctx.phase === "open" ? "open (buy or sell)" : ctx.phase === "stretch" ? "final stretch: sell only" : "cutoff: no orders allowed"}; ${Math.round(ctx.secondsLeft)} s to the bell.`,
     `You hold ${ctx.ada.toFixed(2)} ADA and ${ctx.tokens.toFixed(0)} ${ctx.ticker} (worth about ${ctx.tokenValueAda.toFixed(2)} ADA now; they score at the pool's price at the bell).`,
+    ctx.freeAda !== undefined
+      ? `Free ADA a buy can spend: ${Math.max(0, ctx.freeAda).toFixed(2)} (the other ${Math.max(0, ctx.ada - ctx.freeAda).toFixed(2)} ADA stays for the order's fees and deposits). A buy's pct is of this free ADA: to spend X ADA, pct = X / ${Math.max(0, ctx.freeAda).toFixed(2)} × 100; "all in" is 100.`
+      : "",
     ctx.entryPrice ? `You bought at about ${ctx.entryPrice.toPrecision(4)} ADA per ${ctx.ticker}.` : "",
     `${ctx.ticker} price: ${ctx.price.toPrecision(4)} ADA, ${ctx.change30s >= 0 ? "+" : ""}${ctx.change30s.toFixed(2)}% over 30 s. Recent: ${pricesShown.join(", ")}.`,
     ctx.opponentAda !== undefined ? `Opponent: ${ctx.opponentAda.toFixed(2)} ADA (${(ctx.opponentValueAda ?? ctx.opponentAda).toFixed(2)} with tokens).` : "",

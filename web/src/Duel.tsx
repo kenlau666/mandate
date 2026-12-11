@@ -582,15 +582,16 @@ function PricePanel({ snap, events }: { snap: DuelSnapshot; events: DuelEvent[] 
   const t1 = pts[pts.length - 1][0];
   const lo = Math.min(...pts.map((x) => x[1]));
   const hi = Math.max(...pts.map((x) => x[1]));
-  const pad = (hi - lo) * 0.15 || hi * 0.002;
+  // At least ±1% of the price on the axis: a 0.1% tick should look like one, not a cliff.
+  const pad = Math.max((hi - lo) * 0.15, (hi + lo) * 0.005 - (hi - lo) / 2);
   const x = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * w;
   const y = (v: number) => h - ((v - lo + pad) / (hi - lo + 2 * pad)) * h;
   const line = pts.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
   const area = `${line} L${w},${h} L0,${h}Z`;
   const priceAt = (t: number) => (pts.find(([pt]) => pt >= t) ?? pts[pts.length - 1])[1];
   const marks = events.filter((e) => e.kind === "trade" && e.side && e.at >= t0 && /^(Buy|Sell)/.test(e.title));
-  const first = pts.find(([t]) => t >= t1 - 30_000) ?? pts[0];
-  const ch = (snap.price / first[1] - 1) * 100;
+  // The change since the chart's first point (the round's start), the same span the line shows.
+  const ch = (snap.price / pts[0][1] - 1) * 100;
   const last = pts[pts.length - 1];
   return (
     <div className="price-panel">

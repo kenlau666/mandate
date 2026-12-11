@@ -452,6 +452,31 @@ export class Runner {
     const unit = this.tokenUnit(view);
     return BigInt(bot.utxo.output.amount.find((a) => (unit ? a.unit === unit : a.unit !== "lovelace"))?.quantity ?? 0);
   }
+  /** What a buy leaves in the bot: the tx fee, the order's batcher fee and deposit, and the bot's own minimum. */
+  private buyReserve(view: DuelView) {
+    const t = view.terms;
+    return t.maxTxFee + 2n * ADA + t.maxBatcherFee + 2n * ADA;
+  }
+  /** The view with each bot's marked UTxO holding everything the bot owns (for the live score). */
+  private owningView(view: DuelView): DuelView {
+    const unit = this.tokenUnit(view);
+    const owning = (bot: BotView | undefined): BotView | undefined => {
+      if (!bot?.utxo?.output) return bot;
+      const amounts = new Map<string, bigint>();
+      const add = (u: string, q: bigint) => amounts.set(u, (amounts.get(u) ?? 0n) + q);
+      add("lovelace", bot.lovelace);
+      for (const a of bot.tokens) add(a.unit, BigInt(a.quantity));
+      // Keep the bot token (previewSettle strips it by its name).
+      for (const a of bot.utxo.output.amount) if (a.unit !== "lovelace" && !bot.tokens.some((t) => t.unit === a.unit) && BigInt(a.quantity) === 1n) add(a.unit, 1n);
+      for (const o of bot.orders) {
+        if (o.direction === "buy") add("lovelace", o.amountIn);
+        else if (unit) add(unit, o.amountIn);
+      }
+      const amount = [...amounts].map(([u, q]) => ({ unit: u, quantity: q.toString() }));
+      return { ...bot, utxo: { ...bot.utxo, output: { ...bot.utxo.output, amount } } };
+    };
+    return { ...view, bots: { a: owning(view.bots.a), b: owning(view.bots.b) } };
+  }
   private markedLovelace(bot: BotView) {
     return BigInt(bot.utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? 0);
   }
@@ -572,6 +597,7 @@ export class Runner {
       ada: Number(bot.lovelace) / 1e6,
       tokens,
       tokenValueAda: tokens * price,
+      freeAda: Number(this.markedLovelace(bot) - this.buyReserve(view)) / 1e6,
       price,
       prices: this.duelMem(d.id).prices.map(([, p]) => p),
       change30s: this.changeOver(d.id, 30_000),
@@ -619,7 +645,7 @@ export class Runner {
     const pool = t.rules.pools[0];
     let amount: bigint;
     if (move.action === "buy") {
-      const reserve = t.maxTxFee + 2n * ADA + t.maxBatcherFee + 2n * ADA;
+      const reserve = this.buyReserve(view);
       const free = this.markedLovelace(fresh) - reserve;
       amount = ((free * BigInt(Math.round(move.pct * 100))) / 10_000n / 100_000n) * 100_000n;
       if (amount < ADA) {
@@ -799,7 +825,12 @@ export class Runner {
             : view
               ? (this.phase(view, now) as DuelSnapshot["phase"])
               : "open";
-    const score = view && view.bots.a && view.bots.b ? this.arena.previewSettle(view, m.pools) : undefined;
+    // Before the settle, score what each bot owns: the marked UTxO, unmerged fills and
+    // refunds, and pending orders at their input. The settle itself counts the marked
+    // UTxO only, but the grace merges everything into it, so the two agree by then;
+    // without this a pending order or a cancelled one's refund drops out of the score.
+    const scored = view && !over ? this.owningView(view) : view;
+    const score = scored && scored.bots.a && scored.bots.b ? this.arena.previewSettle(scored, m.pools) : undefined;
     const side = (s: Side): SideSnapshot | null => {
       const rec = d[s];
       if (!rec) return null;
