@@ -1,11 +1,14 @@
 /**
- * Bot Brawl duels: two bot accounts ("bots") whose wallet admin is one
- * duel script, so neither stake can leave until the duel settles. See
+ * Bot Brawl duels: two bot accounts ("bots") whose wallet admin is the duel
+ * script, so neither stake can leave until the duel settles. See
  * `spec/bot-brawl.md` ("Bot Brawl duels") and `on-chain/validators/brawl/duel.ak`.
  *
- * Transactions, in order: register the duel's credential (D0), open (D1, A),
- * join (D2, A and B sign), the bots trade (D3, the usual agent spends),
- * settle after the bell (D4, A or B), or cancel before a join (D5, A).
+ * One duel script serves every duel. Once per network: publish it as a
+ * reference script and register its credential (`publishDuelParts`,
+ * `registerDuelParts`). Then per duel: open (D1, A), join (D2, A and B sign),
+ * the bots trade (D3, the usual agent spends), settle after the bell (D4, A or
+ * B), or cancel before a join (D5, A). A duel is its thread token, named
+ * `duelId(seed)` after a UTxO the open spends.
  */
 import {
   type Data,
@@ -13,6 +16,7 @@ import {
   type PlutusScript,
   type TxInput,
   type UTxO,
+  applyCborEncoding,
   applyParamsToScript,
   certificate,
   deserializeDatum,
@@ -32,16 +36,16 @@ import {
   withdrawal,
 } from "@meshsdk/core";
 import { addressToData } from "@contracts-library/meshjs";
+import { blake2b } from "@noble/hashes/blake2";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 
 type AddressJson = Parameters<typeof serializeAddressObj>[0];
 
 import { TITLES, validatorCode } from "../blueprint.js";
-import { type Account, WALLET_TOKEN_NAME } from "../bot/account.js";
+import type { Account } from "../bot/account.js";
 import type { RefIndex, WalletState } from "../bot/chain.js";
 import { type Bag, closeWalletParts, createParts } from "../bot/txs.js";
 
-/** Hex of the thread token's name, "DUEL". */
-export const THREAD_NAME = "4455454c";
 /** The widest validity range a join may use (the on-chain `max_join_window`). */
 export const MAX_JOIN_WINDOW_MS = 120_000;
 const BPS = 10_000n;
@@ -50,35 +54,71 @@ const DUEL = "duel";
 
 // ------------------------------------------------------------ the script
 
+/** The one duel script, shared by every duel. */
 export interface DuelScript {
-  /** The one-shot seed that makes this duel's script unique. */
-  seed: TxInput;
   script: PlutusScript;
   hash: string;
-  /** Where the duel UTxO sits. */
+  /** Where every duel UTxO sits: the lobby. */
   address: string;
-  /** The credential the bots' wallets name as admin, as a reward address. */
+  /** The credential every duel bot's wallet names as admin, as a reward address. */
   rewardAddress: string;
-  /** Policy + name of the thread token. */
-  unit: string;
+  /** The output holding the script as a reference script, once published. */
+  ref?: UTxO;
 }
 
-export function deriveDuel(seed: TxInput, networkId: 0 | 1): DuelScript {
-  const code = applyParamsToScript(
-    validatorCode(TITLES.duel),
-    [mOutputReference(seed.txHash, seed.outputIndex), WALLET_TOKEN_NAME],
-    "Mesh",
-  );
-  const script: PlutusScript = { code, version: "V3" };
-  const hash = resolveScriptHash(code, "V3");
+export function duelScript(networkId: 0 | 1, ref?: UTxO): DuelScript {
+  const script: PlutusScript = { code: applyCborEncoding(validatorCode(TITLES.duel)), version: "V3" };
+  const hash = resolveScriptHash(script.code, "V3");
+  if (ref && ref.output.scriptHash !== hash) throw new Error("That output does not hold the duel script");
   return {
-    seed,
     script,
     hash,
     address: serializePlutusScript(script, undefined, networkId).address,
     rewardAddress: serializeRewardAddress(hash, true, networkId),
-    unit: hash + THREAD_NAME,
+    ref,
   };
+}
+
+/**
+ * Where the duel script is published on preprod (see deployments/preprod.md):
+ * an owner-only `refs` output of the deployer, and the registered credential.
+ */
+export const DUEL_SCRIPT_PREPROD: { hash: string; ref: TxInput } | undefined = {
+  hash: "1972ca7122d82ab23af8220344037c4813d087e0834ea5355f585b69",
+  ref: { txHash: "8dc56b52719e377d321fc8f6f53f9e37ed3e1cbee21f500b655b67244f4e6484", outputIndex: 0 },
+};
+
+/** An owner-only address to hold the duel's reference script: the `refs` script for `ownerPkh`. */
+export function duelRefsAddress(ownerPkh: string, networkId: 0 | 1): string {
+  const code = applyParamsToScript(validatorCode(TITLES.refs), [ownerPkh], "Mesh");
+  return serializePlutusScript({ code, version: "V3" }, undefined, networkId).address;
+}
+
+/** The script from its reference output when published, else attached. */
+const scriptOf = (duel: DuelScript) => (duel.ref ? { reference: duel.ref } : duel.script);
+
+/**
+ * A duel's id and its thread token's name: blake2b-256 of the seed's output
+ * index (one byte) followed by its transaction id, as `duel_id` on-chain.
+ */
+export function duelId(seed: TxInput): string {
+  if (!Number.isInteger(seed.outputIndex) || seed.outputIndex < 0 || seed.outputIndex > 255) {
+    throw new Error("The duel's seed must be one of its transaction's first 256 outputs");
+  }
+  const bytes = new Uint8Array([seed.outputIndex, ...hexToBytes(seed.txHash)]);
+  return bytesToHex(blake2b(bytes, { dkLen: 32 }));
+}
+
+/** The duel's id, read from the thread token in its UTxO. */
+export function duelIdOf(duel: DuelScript, state: UTxO): string {
+  const ids = state.output.amount.filter((a) => a.unit.startsWith(duel.hash)).map((a) => a.unit.slice(56));
+  if (ids.length !== 1) throw new Error("That output is not a duel (no thread token)");
+  return ids[0];
+}
+
+/** The duel UTxOs among the lobby's outputs (strays without a thread token are skipped). */
+export function duelStates(duel: DuelScript, utxos: UTxO[]): UTxO[] {
+  return utxos.filter((u) => u.output.amount.some((a) => a.unit.startsWith(duel.hash) && a.quantity === "1"));
 }
 
 // ------------------------------------------------------------ the datum
@@ -199,7 +239,7 @@ const lovelaceIn = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "l
 
 // ------------------------------------------------------------ redeemers
 
-const OPEN = mConStr0([]);
+const open = (seed: TxInput) => mConStr0([mOutputReference(seed.txHash, seed.outputIndex)]);
 const END = mConStr1([]);
 const JOIN = mConStr0([]);
 const SETTLE = mConStr1([]);
@@ -207,15 +247,24 @@ const CANCEL = mConStr2([]);
 
 /** The duel's withdraw-0: the bots' wallets' admin check. */
 function adminCheck(duel: DuelScript): PartEntry {
-  return withdrawal.plutus({ script: duel.script, redeemer: { data: UNIT }, amount: 0n });
+  return withdrawal.plutus({ script: scriptOf(duel), redeemer: { data: UNIT }, amount: 0n });
 }
 
 /** Whole seconds: the chain sees validity bounds as slot start times. */
 const second = (ms: number) => Math.floor(ms / 1000) * 1000;
 
-// ------------------------------------------------------------ D0 register
+// ------------------------------------------------------------ once per network
 
-/** Register the duel's credential, so its withdraw-0 can run from the next transaction on. */
+/**
+ * Publish the duel script as a reference script at `address` (an owner-only
+ * `refs` address, so nobody else can take it). Every duel transaction then
+ * names it instead of carrying its 5 KB.
+ */
+export function publishDuelParts(duel: DuelScript, address: string): PartEntry[] {
+  return [output({ label: "duel-script", address, value: {}, scriptRef: duel.script })];
+}
+
+/** Register the duel's credential, once, so its withdraw-0 can run. It never unregisters. */
 export function registerDuelParts(duel: DuelScript): PartEntry[] {
   return [
     certificate.stakeRegistration({
@@ -245,7 +294,11 @@ function botParts(bot: BotSetup, stake: bigint, duel: DuelScript): PartEntry[] {
   return createParts({ ...bot, fund });
 }
 
-/** Open a duel: mint its thread token and create player A's bot with exactly the stake. */
+/**
+ * Open a duel: mint its thread token, named after `duelSeed` (a UTxO of A's
+ * that this transaction spends), and create player A's bot with exactly the
+ * stake. The duel's id is `duelId(duelSeed.input)`.
+ */
 export function openParts(p: {
   duel: DuelScript;
   duelSeed: UTxO;
@@ -254,14 +307,15 @@ export function openParts(p: {
   payout?: string;
 }): PartEntry[] {
   const datum: DuelDatum = { ...p.terms, a: playerOf(p.bot.account, p.payout) };
+  const id = duelId(p.duelSeed.input);
   return [
     botParts(p.bot, p.terms.stake, p.duel),
     spend.pubKey({ utxo: p.duelSeed }),
-    mint.plutus({ script: p.duel.script, redeemer: { data: OPEN }, assets: { [THREAD_NAME]: 1n } }),
+    mint.plutus({ script: scriptOf(p.duel), redeemer: { data: open(p.duelSeed.input) }, assets: { [id]: 1n } }),
     output({
       label: DUEL,
       address: p.duel.address,
-      value: { [p.duel.unit]: 1n },
+      value: { [p.duel.hash + id]: 1n },
       datum: { type: "inline", data: duelDatumToData(datum) },
     }),
     adminCheck(p.duel),
@@ -293,12 +347,12 @@ export function joinParts(p: {
     parts: [
       guard.pubKey({ keyHash: p.datum.a.key }),
       botParts(p.bot, p.datum.stake, p.duel),
-      spend.plutus({ utxo: p.state, script: p.duel.script, datum: "inline", redeemer: { data: JOIN } }),
+      spend.plutus({ utxo: p.state, script: scriptOf(p.duel), datum: "inline", redeemer: { data: JOIN } }),
       output({
         label: DUEL,
         address: p.duel.address,
         // The datum grows by a player, so its minimum ADA does too.
-        value: { lovelace: lovelaceIn(p.state) + 1_000_000n, [p.duel.unit]: 1n },
+        value: { lovelace: lovelaceIn(p.state) + 1_000_000n, [p.duel.hash + duelIdOf(p.duel, p.state)]: 1n },
         datum: { type: "inline", data: duelDatumToData(next) },
       }),
       adminCheck(p.duel),
@@ -315,16 +369,12 @@ export interface BotAtBell {
   refs: RefIndex;
 }
 
-/** End the duel: burn the thread token and unregister the duel's credential. */
+/** End the duel: spend its UTxO and burn its thread token. */
 function endParts(duel: DuelScript, state: UTxO, redeemer: Data): PartEntry[] {
   return [
-    spend.plutus({ utxo: state, script: duel.script, datum: "inline", redeemer: { data: redeemer } }),
-    mint.plutus({ script: duel.script, redeemer: { data: END }, assets: { [THREAD_NAME]: -1n } }),
+    spend.plutus({ utxo: state, script: scriptOf(duel), datum: "inline", redeemer: { data: redeemer } }),
+    mint.plutus({ script: scriptOf(duel), redeemer: { data: END }, assets: { [duelIdOf(duel, state)]: -1n } }),
     adminCheck(duel),
-    certificate.stakeDeregistration({
-      stake: { type: "SCRIPT", value: duel.hash },
-      witness: { plutus: duel.script, redeemer: { data: UNIT } },
-    }),
   ];
 }
 

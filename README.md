@@ -68,7 +68,7 @@ The web app builds and runs one bot (the duel screens are next; the first duel r
 ### The duel
 
 ```
- player A ──signs──▶ open  (A's bot created, stake locked, DUEL token minted)
+ player A ──signs──▶ open  (A's bot created, stake locked, the duel's token minted)
  player B ──signs──▶ join  (B's bot created, A co-signs, the clock starts)
                         │   both agents trade, each inside its own rules
                         ▼
@@ -79,7 +79,7 @@ The web app builds and runs one bot (the duel screens are next; the first duel r
 - **The duel script is each bot's admin.** The library lets a wallet's admin be a script; creating, changing or closing the wallet then needs that script to agree, and the duel script agrees only at open, join, settle and cancel. Mid-duel, a player who tries to close their own bot is refused with `E_ADMIN`.
 - **No oracle.** The final stretch is sell-only, so at the bell each wallet's value is its ADA. Tokens still held count as zero.
 - **Both players sign the join.** The chain can't read a wallet's rules from its hash, so each side checks the other's bot before the stakes lock.
-- **One duel, one script.** The duel script is parameterised by a one-shot seed; its `DUEL` token marks the one genuine duel UTxO.
+- **One script, every duel.** The duel script has no parameters: it is published and registered once, and every open duel waits at its one address, the lobby. Each duel is a thread token named after a UTxO its open spends. Because every duel bot shares this admin, each action checks that the only bots it touches are its own duel's, so nobody can close their bot by slipping it into another duel's open or settle.
 
 The full statement of actors, transactions, rules and invariants is in [spec/bot-brawl.md](spec/bot-brawl.md).
 
@@ -103,7 +103,7 @@ Codex and other MCP clients take the same command and environment. The client ge
 
 | Directory | What | Commands |
 |---|---|---|
-| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and ours in `brawl/`: `budget`, `order_guard`, `revoked`, `inbox`, `refs` and the `duel`. 81 tests | `just build-on-chain`, `just test-on-chain` |
+| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and ours in `brawl/`: `budget`, `order_guard`, `revoked`, `inbox`, `refs` and the `duel`. 94 tests | `just build-on-chain`, `just test-on-chain` |
 | [`off-chain/`](off-chain/) | MeshJS library, browser-safe: derive a bot's scripts, build every transaction for bots and duels, read state, explain rejections, Minswap datums and pool reads. `scripts/duel-preprod.ts` runs a whole duel on preprod | `just build-off-chain`, `just test-off-chain` |
 | [`backend/`](backend/) | Node (Hono): wallet sign-in, encrypted agent keys, the agent's actions, attacks, the LLM loop, the activity feed, the MCP tool endpoint | `just test-backend` |
 | [`web/`](web/) | React + Vite: drafting, setup, the account page, owner controls, the server-off exit | `just build-web` |
@@ -128,12 +128,13 @@ Codex and other MCP clients take the same command and environment. The client ge
 | Minswap V2 LP policy | `d6aae2059baee188f74917493cf7637e679cd219bdfbbf4dcbeb1d0b` |
 | Pools the drafter offers | ADA/MIN, ADA/tUSDM |
 
-Every bot deploys its own instances of the validators, and every duel its own duel script, so their addresses and policy IDs are per bot and per duel. The demo bot's, and the first duel's transactions, are listed in [deployments/preprod.md](deployments/preprod.md).
+Every bot deploys its own instances of the validators, so their addresses and policy IDs are per bot. The duel script is shared: one hash, `1972ca7122d82ab23af8220344037c4813d087e0834ea5355f585b69`, published once. The demo bot's, the duel script's and the duels' transactions are listed in [deployments/preprod.md](deployments/preprod.md).
 
 To run a duel yourself between two test players (needs `DEMETER_API_KEY` in `.env.local`):
 
 ```bash
 cd off-chain
+npx tsx scripts/duel-preprod.ts deploy   # once per network: publish and register the duel script
 npx tsx scripts/duel-preprod.ts setup    # fund B; A opens; B joins (the clock starts)
 npx tsx scripts/duel-preprod.ts trade    # A's agent places a Minswap order
 npx tsx scripts/duel-preprod.ts settle   # after the bell

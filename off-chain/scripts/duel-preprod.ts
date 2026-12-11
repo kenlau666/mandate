@@ -1,6 +1,7 @@
 /**
  * A whole Bot Brawl duel on preprod, end to end, in phases:
  *
+ *   npx tsx scripts/duel-preprod.ts deploy   # once: publish the shared duel script, register it
  *   npx tsx scripts/duel-preprod.ts setup    # fund B; A opens; B joins (clock starts)
  *   npx tsx scripts/duel-preprod.ts join     # resume at the join if setup stopped there
  *   npx tsx scripts/duel-preprod.ts trade    # A's agent places a real Minswap order
@@ -11,7 +12,9 @@
  * owner as deployments/preprod.md): A = account 0, B = 1, the fee address = 2,
  * A's agent = 3, B's agent = 4. Anyone can spend these: test money only.
  * Reads DEMETER_API_KEY from the root .env.local. State goes to DUEL_STATE
- * (default .duel-preprod.json, gitignored) so phases can run apart.
+ * (default .duel-preprod.json, gitignored) so phases can run apart. The duel
+ * script is A's to publish (deploy); until `DUEL_SCRIPT_PREPROD` names it, its
+ * reference output is read from .duel-script-preprod.json (gitignored).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -44,13 +47,18 @@ import {
   buildAgentSpend,
   checkBot,
   closeWalletParts,
+  DUEL_SCRIPT_PREPROD,
   deriveAccount,
-  deriveDuel,
+  duelId,
+  duelRefsAddress,
+  duelScript,
+  duelStates,
   errorText,
   joinParts,
   openParts,
   orderLovelace,
   pickCollateral,
+  publishDuelParts,
   publishRefsParts,
   quote,
   readAccount,
@@ -101,7 +109,8 @@ async function payer(who: Who) {
 }
 
 interface State {
-  duelSeed?: { txHash: string; outputIndex: number };
+  /** The duel's id: its thread token's name. */
+  duelId?: string;
   a?: AccountKeys;
   b?: AccountKeys;
   rules?: ReturnType<typeof rulesToJson>;
@@ -109,6 +118,60 @@ interface State {
   bell?: number;
   txs: { step: string; hash: string }[];
 }
+// ------------------------------------------------------------ the shared duel script
+
+const SCRIPT_FILE = ".duel-script-preprod.json";
+
+/** The published duel script, read from chain. */
+async function sharedDuel(): Promise<DuelScript> {
+  const at =
+    DUEL_SCRIPT_PREPROD?.ref ??
+    (existsSync(SCRIPT_FILE) ? (JSON.parse(readFileSync(SCRIPT_FILE, "utf8")).ref as { txHash: string; outputIndex: number }) : undefined);
+  if (!at) throw new Error("The duel script is not published yet: run deploy");
+  const ref = (await provider.fetchUTxOs(at.txHash, at.outputIndex))[0];
+  if (!ref) throw new Error(`The duel script's reference output ${at.txHash}#${at.outputIndex} is gone: run deploy`);
+  return duelScript(0, ref);
+}
+
+async function registered(duel: DuelScript) {
+  try {
+    return (await provider.fetchAccountInfo(duel.rewardAddress)).active;
+  } catch {
+    return false; // never seen on chain
+  }
+}
+
+/** Once per network: publish the duel script (A owns the output) and register its credential. */
+async function deploy() {
+  const s: State = { txs: [] };
+  const A = await wallet(0);
+  const duel = duelScript(0);
+  let ref: UTxO | undefined;
+  try {
+    ref = (await sharedDuel()).ref;
+  } catch {}
+  const steps: { step: string; built: BuiltTx; signers?: MeshWallet[] }[] = [];
+  if (ref) console.log(`Already published at ${ref.input.txHash}#${ref.input.outputIndex}`);
+  else {
+    const pub = await builder.build(publishDuelParts(duel, duelRefsAddress(A.pkh, 0)), { payer: await payer(A) });
+    steps.push({ step: "publish duel script", built: pub, signers: [A.wallet] });
+    const out = toMeshUtxo(outputOf(pub, "duel-script"));
+    writeFileSync(SCRIPT_FILE, JSON.stringify({ hash: duel.hash, ref: out.input }, null, 2));
+  }
+  if (await registered(duel)) console.log("Already registered");
+  else {
+    const reg = await builder.build(registerDuelParts(duel), { payer: await payer(A), after: steps.map((x) => x.built) });
+    steps.push({ step: "register duel credential", built: reg, signers: [A.wallet] });
+  }
+  await run(s, steps);
+  console.log(`duel script ${duel.hash}`, existsSync(SCRIPT_FILE) ? readFileSync(SCRIPT_FILE, "utf8") : "");
+}
+
+/** This duel's UTxO, found in the lobby by its thread token. */
+async function duelState(duel: DuelScript, id: string) {
+  return (await provider.fetchAddressUTxOs(duel.address, duel.hash + id))[0];
+}
+
 const load = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { txs: [] });
 const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 2));
 
@@ -152,13 +215,12 @@ function refsFrom(account: Account, built: BuiltTx[]): RefIndex {
 }
 
 /** Seeds, then the account's reference scripts: the bot's setup before its open or join. */
-async function prepareBot(who: Who, agent: Who, labels: string[], adminOf: (seeds: UTxO[]) => DuelScript, rules: BotRules) {
+async function prepareBot(who: Who, agent: Who, labels: string[], duel: DuelScript, rules: BotRules) {
   const seedTx = await builder.build(
     labels.map((label) => output({ label, address: who.address, value: { lovelace: 2n * ADA } })),
     { payer: await payer(who) },
   );
   const seeds = labels.map((l) => toMeshUtxo(outputOf(seedTx, l)));
-  const duel = adminOf(seeds);
   const [settingsSeed, walletSeed] = seeds.slice(-2);
   const account = deriveAccount({
     keys: {
@@ -214,10 +276,14 @@ async function setup() {
     await run(s, [{ step: "fund B", built: fund, signers: [A.wallet] }]);
   }
 
-  console.log("Player A: seeds, scripts, register the duel, open");
-  const a = await prepareBot(A, agentA, ["seed-duel", "seed-settings", "seed-wallet"], (seeds) => deriveDuel(seeds[0].input, 0), rules);
-  const duel = a.duel;
-  s.duelSeed = duel.seed;
+  const duel = await sharedDuel();
+  if (!(await registered(duel))) throw new Error("The duel credential is not registered: run deploy");
+  const open = await provider.fetchAddressUTxOs(duel.address);
+  console.log(`Lobby: ${duelStates(duel, open).length} duel(s) at ${duel.address}`);
+
+  console.log("Player A: seeds, scripts, open");
+  const a = await prepareBot(A, agentA, ["seed-duel", "seed-settings", "seed-wallet"], duel, rules);
+  s.duelId = duelId(a.seeds[0].input);
   s.a = a.account.keys;
   const terms = {
     stake: STAKE,
@@ -229,26 +295,24 @@ async function setup() {
   };
   s.terms = { ...terms, stake: terms.stake.toString(), feeBps: "300", tieBps: "50" };
   save(s);
-  const reg = await builder.build(registerDuelParts(duel), { payer: await payer(A), canSelect: a.notSeed, after: [a.seedTx, ...a.pub] });
-  const open = await builder.build(
+  const openTx = await builder.build(
     openParts({
       duel,
       duelSeed: a.seeds[0],
       terms,
       bot: { account: a.account, settingsSeed: a.settingsSeed, walletSeed: a.walletSeed, refs: a.refs, agentAddress: agentA.address },
     }),
-    { payer: await payer(A), after: [a.seedTx, ...a.pub, reg], knownUtxos: a.seeds },
+    { payer: await payer(A), after: [a.seedTx, ...a.pub], knownUtxos: a.seeds },
   );
   await run(s, [
     { step: "A seeds", built: a.seedTx, signers: [A.wallet] },
     { step: "A publish 1/2", built: a.pub[0], signers: [A.wallet] },
     { step: "A publish 2/2", built: a.pub[1], signers: [A.wallet] },
-    { step: "register duel", built: reg, signers: [A.wallet] },
-    { step: "open", built: open, signers: [A.wallet] },
+    { step: "open", built: openTx, signers: [A.wallet] },
   ]);
 
   console.log("Player B: seeds, scripts, join (A co-signs)");
-  const b = await prepareBot(B, agentB, ["seed-settings", "seed-wallet"], () => duel, rules);
+  const b = await prepareBot(B, agentB, ["seed-settings", "seed-wallet"], duel, rules);
   s.b = b.account.keys;
   save(s);
   // Each side checks the other's bot before signing.
@@ -261,16 +325,16 @@ async function setup() {
     { step: "B publish 1/2", built: b.pub[0], signers: [B.wallet] },
     { step: "B publish 2/2", built: b.pub[1], signers: [B.wallet] },
   ]);
-  await joinNow(s, duel, b.account, b.seeds, A, B, agentB);
+  await joinNow(s, duel, s.duelId, b.account, b.seeds, A, B, agentB);
 }
 
 /** B joins, A co-signs. The join's time window is two minutes at most: build it only now. */
-async function joinNow(s: State, duel: DuelScript, bAccount: Account, seeds: UTxO[], A: Who, B: Who, agentB: Who) {
+async function joinNow(s: State, duel: DuelScript, id: string, bAccount: Account, seeds: UTxO[], A: Who, B: Who, agentB: Who) {
   const refs = (await readAccount(provider, bAccount)).refs;
   const [settingsSeed, walletSeed] = seeds;
   const notSeed = (u: { txHash: string; outputIndex: number }) =>
     !seeds.some((x) => x.input.txHash === u.txHash && x.input.outputIndex === u.outputIndex);
-  const state = (await provider.fetchAddressUTxOs(duel.address, duel.unit))[0];
+  const state = await duelState(duel, id);
   if (!state) throw new Error("The duel UTxO is not on chain");
   const datum = readDuelDatum(state, 0);
   const join = joinParts({
@@ -289,7 +353,7 @@ async function joinNow(s: State, duel: DuelScript, bAccount: Account, seeds: UTx
 /** Resume at the join, when B's seeds and scripts are already on chain. */
 async function join() {
   const s = load();
-  const { duel, b } = restore(s);
+  const { duel, id, b } = await restore(s);
   const [A, B, agentB] = await Promise.all([0, 1, 4].map(wallet));
   const seeds = await Promise.all(
     [s.b!.settingsSeed, s.b!.walletSeed].map(async (i) => {
@@ -298,15 +362,16 @@ async function join() {
       return u;
     }),
   );
-  await joinNow(s, duel, b, seeds, A, B, agentB);
+  await joinNow(s, duel, id, b, seeds, A, B, agentB);
 }
 
-function restore(s: State) {
-  if (!s.duelSeed || !s.a || !s.b || !s.rules || !s.terms) throw new Error(`Run setup first (no state in ${STATE})`);
-  const duel = deriveDuel(s.duelSeed, 0);
+async function restore(s: State) {
+  if (!s.duelId || !s.a || !s.b || !s.rules || !s.terms) throw new Error(`Run setup first (no state in ${STATE})`);
+  const duel = await sharedDuel();
   const rules = rulesFromJson(s.rules);
   return {
     duel,
+    id: s.duelId,
     a: deriveAccount({ keys: s.a, rules, networkId: 0 }),
     b: deriveAccount({ keys: s.b, rules, networkId: 0 }),
   };
@@ -315,7 +380,7 @@ function restore(s: State) {
 /** A's agent buys MIN with 10 ADA: a real Minswap order from inside the duel. */
 async function trade() {
   const s = load();
-  const { a } = restore(s);
+  const { a } = await restore(s);
   const agentA = await wallet(3);
   const chain = await readAccount(provider, a);
   if (!chain.wallet || !chain.settings) throw new Error("A's bot wallet is not on chain");
@@ -363,7 +428,7 @@ async function trade() {
  */
 async function escape() {
   const s = load();
-  const { duel, a } = restore(s);
+  const { duel, a } = await restore(s);
   const A = await wallet(0);
   const c = await readAccount(provider, a);
   if (!c.wallet) throw new Error("A's bot wallet is not on chain");
@@ -372,7 +437,7 @@ async function escape() {
       [
         guard.pubKey({ keyHash: A.pkh }),
         closeWalletParts({ account: a, state: c.wallet, refs: c.refs }),
-        withdrawal.plutus({ script: duel.script, redeemer: { data: mConStr0([]) }, amount: 0n }),
+        withdrawal.plutus({ script: { reference: duel.ref! }, redeemer: { data: mConStr0([]) }, amount: 0n }),
       ],
       { payer: await payer(A) },
     );
@@ -397,9 +462,9 @@ async function waitForTip(bellMs: number) {
 
 async function settle() {
   const s = load();
-  const { duel, a, b } = restore(s);
+  const { duel, id, a, b } = await restore(s);
   const B = await wallet(1);
-  const state = (await provider.fetchAddressUTxOs(duel.address, duel.unit))[0];
+  const state = await duelState(duel, id);
   if (!state) throw new Error("No duel UTxO: already settled?");
   const datum = readDuelDatum(state, 0);
   await waitForTip(datum.bell!);
@@ -420,9 +485,9 @@ async function settle() {
 
 async function status() {
   const s = load();
-  const { duel, a, b } = restore(s);
-  const state = (await provider.fetchAddressUTxOs(duel.address, duel.unit))[0];
-  console.log("duel", duel.hash, state ? readDuelDatum(state, 0) : "(closed)");
+  const { duel, id, a, b } = await restore(s);
+  const state = await duelState(duel, id);
+  console.log("duel", id, "of script", duel.hash, state ? readDuelDatum(state, 0) : "(closed)");
   for (const [n, acc] of [["A", a], ["B", b]] as const) {
     const c = await readAccount(provider, acc);
     console.log(n, "wallet", c.wallet ? lovelaceOf(c.wallet.utxo) : "(closed)", "inbox", c.inbox.map((u) => u.output.amount));
@@ -432,6 +497,6 @@ async function status() {
 }
 
 const phase = process.argv[2] ?? "status";
-const phases: Record<string, () => Promise<void>> = { setup, join, trade, escape, settle, status };
+const phases: Record<string, () => Promise<void>> = { deploy, setup, join, trade, escape, settle, status };
 if (!phases[phase]) throw new Error(`Unknown phase ${phase}: ${Object.keys(phases).join(", ")}`);
 await phases[phase]();

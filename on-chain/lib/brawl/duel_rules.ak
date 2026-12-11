@@ -1,6 +1,7 @@
 //// Bot Brawl duel: the types and the settle math of the `duel` validator.
 ////
-//// Two bots, each a ContractsLibrary smart wallet whose admin is the duel script,
+//// Two bots, each a ContractsLibrary smart wallet whose admin is the duel script
+//// (one script shared by every duel),
 //// trade for a fixed time. At the bell the bot holding more ADA takes both
 //// wallets, minus a fee. Both stakes start equal, so comparing balances is
 //// comparing returns, and "both lost: the smaller loss wins" needs no rule of
@@ -8,25 +9,26 @@
 ////
 //// | Code      | Meaning                                                    |
 //// |-----------|------------------------------------------------------------|
-//// | E_SEED    | opening a duel without spending its one-shot seed          |
+//// | E_SEED    | the thread token is not named after a seed spent here      |
 //// | E_STATE   | the duel UTxO, its value or its datum is not as required   |
 //// | E_STAKE   | a bot wallet is not created here holding exactly the stake |
 //// | E_SIGNER  | a required player did not sign                             |
 //// | E_LATE    | joining after the deadline, or with too wide a time range  |
 //// | E_JOINED  | joining a duel that already has two bots                   |
 //// | E_NOJOIN  | settling a duel nobody joined                              |
-//// | E_TOUCH   | the join transaction also spends player A's bot wallet     |
 //// | E_EARLY   | settling before the bell                                   |
 //// | E_CLOSE   | the duel or a bot wallet is not closed with the settle     |
 //// | E_PAYOUT  | the winner, the refunds or the fee are underpaid           |
-//// | E_ADMIN   | the duel script approves nothing without its duel UTxO     |
+//// | E_ADMIN   | the duel script approves nothing without exactly one duel  |
+//// | E_WALLET  | a bot wallet is spent, made or closed outside this duel    |
 
 use aiken/collection/list
-use aiken/crypto.{ScriptHash, VerificationKeyHash}
+use aiken/crypto.{ScriptHash, VerificationKeyHash, blake2b_256}
 use aiken/interval.{Finite}
+use aiken/primitive/bytearray
 use cardano/address.{Address, Script}
 use cardano/assets.{Lovelace}
-use cardano/transaction.{Input, Output, ValidityRange}
+use cardano/transaction.{Input, Output, OutputReference, ValidityRange}
 
 /// One side of a duel.
 pub type Player {
@@ -74,8 +76,9 @@ pub type DuelAction {
 
 /// Mint redeemers of the duel's thread token.
 pub type DuelMint {
-  /// Create the duel UTxO together with player A's bot wallet.
-  Open
+  /// Create the duel UTxO together with player A's bot wallet. The seed is
+  /// a UTxO this transaction spends; it names the duel's thread token.
+  Open { seed: OutputReference }
   /// Burn the thread token when the duel ends (settle or cancel).
   End
 }
@@ -86,8 +89,15 @@ pub type Outcome {
   Tie
 }
 
-/// The thread token's asset name.
-pub const thread_name: ByteArray = "DUEL"
+/// The asset name of every bot wallet's NFT (the smart wallet's token name).
+pub const wallet_token_name: ByteArray = "WALLET"
+
+/// A duel's id, and the asset name of its thread token: the hash of the
+/// one-shot seed it was opened with (output index, then transaction id), so
+/// no two duels share one. The index must fit in a byte.
+pub fn duel_id(seed: OutputReference) -> ByteArray {
+  bytearray.push(seed.transaction_id, seed.output_index) |> blake2b_256
+}
 
 /// The widest validity range a join may use, in ms. The bell is set from the
 /// range's upper bound, so this caps how much later than the real join the

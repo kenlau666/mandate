@@ -1,8 +1,20 @@
 import { pubKeyAddress, serializeAddressObj, serializeData, type UTxO } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
-import { hasBundledBlueprint } from "./blueprint.js";
-import { checkBot, deriveDuel, duelDatumToData, outcome, payouts, readDuelDatum, type DuelDatum } from "./duel/duel.js";
+import { bundledBlueprint, hasBundledBlueprint } from "./blueprint.js";
+import {
+  DUEL_SCRIPT_PREPROD,
+  checkBot,
+  duelDatumToData,
+  duelId,
+  duelIdOf,
+  duelScript,
+  duelStates,
+  outcome,
+  payouts,
+  readDuelDatum,
+  type DuelDatum,
+} from "./duel/duel.js";
 import { deriveAccount } from "./bot/account.js";
 import { MINSWAP_V2_PREPROD } from "./bot/minswap.js";
 import type { AccountKeys, BotRules } from "./bot/types.js";
@@ -58,12 +70,31 @@ describe("duel payouts (mirror duel_rules.ak)", () => {
 });
 
 describe.skipIf(!hasBundledBlueprint())("duel scripts", () => {
-  const duel = deriveDuel({ txHash: "5e".repeat(32), outputIndex: 0 }, 0);
+  const duel = duelScript(0);
 
-  it("is one script per seed", () => {
-    expect(deriveDuel({ txHash: "5e".repeat(32), outputIndex: 0 }, 0).hash).toBe(duel.hash);
-    expect(deriveDuel({ txHash: "5e".repeat(32), outputIndex: 1 }, 0).hash).not.toBe(duel.hash);
-    expect(duel.unit).toBe(duel.hash + "4455454c");
+  it("is one script for every duel; each duel is a thread token named after its seed", () => {
+    expect(duelScript(0).hash).toBe(duel.hash);
+    // No parameters: the hash is the blueprint's own.
+    const entry = (bundledBlueprint.validators as { title: string; hash: string }[]).find((v) => v.title.endsWith("duel.duel.spend"));
+    expect(duel.hash).toBe(entry?.hash);
+    // The script published on preprod is this one.
+    expect(DUEL_SCRIPT_PREPROD?.hash).toBe(duel.hash);
+    const seed = { txHash: "5e".repeat(32), outputIndex: 3 };
+    // The same vector is checked on-chain (duel_id_matches_off_chain).
+    expect(duelId(seed)).toBe("3cc077fef3544804be261bdfc823a1a13501752587512b6c9e6743b3da37b4da");
+    expect(duelId({ ...seed, outputIndex: 4 })).not.toBe(duelId(seed));
+    expect(() => duelId({ ...seed, outputIndex: 256 })).toThrow(/first 256/);
+  });
+
+  it("finds the duels in the lobby and reads their ids", () => {
+    const id = duelId({ txHash: "5e".repeat(32), outputIndex: 0 });
+    const at = (amount: { unit: string; quantity: string }[]) =>
+      ({ input: { txHash: "00".repeat(32), outputIndex: 0 }, output: { address: duel.address, amount } }) as UTxO;
+    const state = at([{ unit: "lovelace", quantity: "2000000" }, { unit: duel.hash + id, quantity: "1" }]);
+    const stray = at([{ unit: "lovelace", quantity: "5000000" }]);
+    expect(duelStates(duel, [stray, state])).toEqual([state]);
+    expect(duelIdOf(duel, state)).toBe(id);
+    expect(() => duelIdOf(duel, stray)).toThrow(/not a duel/);
   });
 
   it("makes a bot whose wallet answers to the duel and cannot pay its owner", () => {

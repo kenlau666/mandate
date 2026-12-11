@@ -75,3 +75,39 @@ wallet admin is this duel's script, so neither stake could leave before the bell
 Mid-duel, A tried to close their own bot and take the stake back; the duel
 script refused it with `E_ADMIN`. Each player's setup also published its bot's
 reference scripts (A: `021b600a…`, `67f2e686…`; B: `42cba2cc…`, `95739246…`).
+
+## Bot Brawl: the shared duel script (11 Dec 2026)
+
+The first duel above used one duel script per duel (parameterised by a seed),
+which cost a register transaction and a 2 ADA deposit per duel and carried the
+4.5 KB script inline in every duel transaction. Since then **one script serves
+every duel**: no parameters, published once as a reference script and
+registered once. Each duel is a thread token named
+`blake2b_256(output_index ‖ tx_id)` of a UTxO its open spends, and every duel
+UTxO sits at the one script address. Because every duel bot shares this admin,
+each action also checks that the only bot wallets it touches are its own
+duel's (`E_WALLET`).
+
+| | |
+|---|---|
+| duel script (mint, spend, withdraw, publish) | `1972ca7122d82ab23af8220344037c4813d087e0834ea5355f585b69` |
+| lobby (script address) | `addr_test1wqvh9jn3ytvz4v36lq3qx3qr03yp85y8uzp5aff4tav9k6gunhtqv` |
+| reference script output | [`8dc56b52…#0`](https://preprod.cardanoscan.io/transaction/8dc56b52719e377d321fc8f6f53f9e37ed3e1cbee21f500b655b67244f4e6484), in player A's owner-only `refs` address |
+| credential registered | [`c665935b…`](https://preprod.cardanoscan.io/transaction/c665935b5feff891af958b86d41df45447a795f0678051bfcd98a5d8a1ab8933) |
+
+The off-chain library names it as `DUEL_SCRIPT_PREPROD`.
+
+### Second duel, on the shared script
+
+Duel `4f91b622…52`: 25 tADA each, 4 minutes.
+
+| Step | Transaction | Fee · size |
+|---|---|---|
+| D1 · open: A's bot created with 25 tADA | [`2e3075d1…`](https://preprod.cardanoscan.io/transaction/2e3075d18ebb54aff1affaf6bf54bed0f90b0df6ab9d9cba399b36ff058bbd4a) | 1.026 · 5520 B (was 9977 B) |
+| D2 · join: signed by both; bell 09:24:55 UTC | [`375a4009…`](https://preprod.cardanoscan.io/transaction/375a4009834779f82f60ca839af7b7f15670d2baaaf4517f0224eb94b01865cc) | 0.922 · 4959 B (was 9487 B) |
+| D3 · A's agent: Minswap order, 10 ADA → MIN | [`6aeeb06c…`](https://preprod.cardanoscan.io/transaction/6aeeb06cfb67c1e53a58730a56898b66cd12adfe0faf65d264cb4fabdbda2dd9) | |
+| D4 · settle by B: A 10.31, B 25 tADA → B wins 34.2503 tADA, fee 1.059288 tADA | [`7977a241…`](https://preprod.cardanoscan.io/transaction/7977a2414b7fcad4be01cb043fc1fa2f5445cff92debfb4bbc0c86b07dfaa58b) | 1.209 · 1785 B (was 6373 B) |
+
+No per-duel register transaction or deposit. Mid-duel, A's attempt to close
+their own bot was again refused with `E_ADMIN` (built only, nothing sent).
+Fees fell less than sizes: the ledger also charges for reference-script bytes.
