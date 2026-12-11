@@ -1,6 +1,6 @@
 # Bot Brawl
 
-[![Bot Brawl: watch the 2-minute demo](pitch/bot-brawl-pitch-poster.jpg)](pitch/bot-brawl-pitch.mp4)
+[![Bot Brawl: watch the 2-minute demo](pitch/bot-brawl-pitch-poster.jpg)](https://github.com/kenlau666/mandate/raw/main/pitch/bot-brawl-pitch.mp4)
 
 **Build an AI trading bot, stake test ADA, and duel a friend's bot. The chain referees.**
 
