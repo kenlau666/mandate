@@ -110,7 +110,7 @@ Every account deploys its own instances of the validators, so their addresses an
 
 ## Configuration
 
-`.env` (committed) holds `CARDANO_NETWORK=preprod`, plus the connection details a local devnet writes there while it runs. Secrets go in `.env.local` (gitignored); [`.env.example`](.env.example) lists them: `DEMETER_API_KEY` (optional; Koios is the fallback), `LLM_*`, and `KEYSTORE_SECRET`.
+`.env` (committed) holds `CARDANO_NETWORK=preprod`, plus the connection details a local devnet writes there while it runs. Secrets go in `.env.local` (gitignored); [`.env.example`](.env.example) lists them: `DEMETER_API_KEY` and `DEMETER_URL` (optional; Koios is the fallback), `LLM_*`, and `KEYSTORE_SECRET`. The backend uses Demeter when a key is set; the browser always reads the chain through Koios, so the owner's revoke and exit never depend on our keys.
 
 ## Limits, honestly
 

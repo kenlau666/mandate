@@ -32,6 +32,22 @@ export interface Chain {
 const env = (k: string) => (process.env[k] ?? "").trim();
 
 /**
+ * Demeter's Blockfrost-compatible API. With DEMETER_URL (the endpoint the
+ * Demeter console shows, e.g. https://cardano-preprod.blockfrost-m1.dmtr.host)
+ * the key goes in a header; without it, in the older key-in-hostname form.
+ */
+function demeterProvider(network: Network, key: string, url: string): BlockfrostProvider {
+  if (!url) return new BlockfrostProvider(`https://${key}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`);
+  const base = url.replace(/\/+$/, "").replace(/\/api\/v0$/, "");
+  const provider = new BlockfrostProvider(`${base}/api/v0`);
+  // Mesh's custom-URL form sends no key; add it to every request.
+  const p = provider as unknown as { _axiosInstance: { defaults: { headers: { common: Record<string, string> } } }; _network: string };
+  p._axiosInstance.defaults.headers.common["dmtr-api-key"] = key;
+  p._network = network;
+  return provider;
+}
+
+/**
  * The chain, by the .env seam: a local devnet when INDEXER_URL is set, else
  * Demeter when DEMETER_API_KEY is set, else Koios's public API (no key).
  */
@@ -52,7 +68,7 @@ export async function connectChain(): Promise<Chain> {
       provider as YaciProvider,
     );
   } else if (demeter) {
-    provider = new BlockfrostProvider(`https://${demeter}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`);
+    provider = demeterProvider(network, demeter, env("DEMETER_URL"));
     via = "demeter";
   } else {
     provider = new KoiosProvider(network === "mainnet" ? "api" : network);
