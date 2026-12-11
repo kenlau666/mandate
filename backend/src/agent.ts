@@ -224,10 +224,12 @@ export class AgentService {
       if (!s.wallet) return { ok: false, reason: "The account is closed." };
       if (s.inbox.length === 0) return { ok: false, reason: "Nothing in the inbox to collect." };
       try {
-        const collateral = pickCollateral(await this.chain.provider.fetchAddressUTxOs(l.agent.address));
+        // The agent pays the fee: the inbox's value all goes into the account,
+        // and the account's own value may not shrink in a deposit. Its one UTxO
+        // may serve as both fee input and collateral.
         const built = await this.chain.builder.build(
           sweepParts({ account: l.account, state: s.wallet, inbox: s.inbox, refs: s.refs }),
-          { payer: l.agent.wallet, canSelect: (u) => u.txHash !== collateral.input.txHash || u.outputIndex !== collateral.input.outputIndex },
+          { payer: l.agent.wallet },
         );
         await built.sign();
         await built.submit();

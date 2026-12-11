@@ -13,4 +13,42 @@ cd off-chain && npm start --silent -- describe ../deployments/preprod-account.js
 
 ## Demo account
 
-To be filled in once the demo account is created on preprod.
+Created end to end on 11 Dec 2026 by a script driving the backend's API. It
+used the public test phrase "summer" ×24 as the owner, so anyone can revoke
+or exit this account; it is a test account, not a vault. Its definition is
+[preprod-account.json](preprod-account.json).
+
+The mandate, drafted by the model from: *"Buy MIN for me when it's cheap: at
+most 30 ADA a day, never pay more than 0.0125 ADA per MIN, no more than 15 ADA
+per order. Stop after two weeks."* That gives a 30 ADA daily budget, ADA/MIN
+only, at most 15 ADA per order, a floor of 80 MIN per ADA, and 14 days.
+
+| Script | Hash / policy ID | Address |
+|---|---|---|
+| smart_wallet (spend) | `c13c36577f5336efbfcbc2e6fa80cda0addef752d3a8720fddb18546` | `addr_test1wrqncdjh0afndmale0pwd75qeks2mhhh2tf6sus0mkcc23s60vdht` |
+| smart_wallet NFT policy | `c13c36577f5336efbfcbc2e6fa80cda0addef752d3a8720fddb18546` | `unit c13c36577f5336efbfcbc2e6fa80cda0addef752d3a8720fddb1854657414c4c4554` |
+| settings (spend) | `0934520453f73fde8297e53309574ac34f46b758a6887f112fdd5ef6` | `addr_test1wqyng5sy20mnlh5zjljnxz2hftp5734htzngslc39lw4aas5az023` |
+| settings NFT policy | `0934520453f73fde8297e53309574ac34f46b758a6887f112fdd5ef6` | `unit 0934520453f73fde8297e53309574ac34f46b758a6887f112fdd5ef673657474696e6773` |
+| budget (withdraw) | `d3e0316b2ae6da73a92c7fc765c141d2a65180c8ddfefa57a0fae1fa` | `stake_test17rf7qvtt9tnd5uaf93luwewpg8f2v5vqerwla7jh5rawr7sagf7nw` |
+| payees (withdraw) | `5cd5250db193276f4512de5b634b33ff9a2f28ca78e6123f804fc585` | `stake_test17pwd2fgdkxfjwm69zt09kc6tx0le5tegefuwvy3lsp8utpgpgval9` |
+| txFee (withdraw) | `6f440e5e67045c83d737c2b02945c5baf85e3afec41574b40b539981` | `stake_test17ph5grj7vuz9eq7hxlptq229cka0sh36lmzp2a95pdfenqg9y5vqn` |
+| guard (withdraw) | `41731a9d52f8e98d6beb7d495df47e3705a3e6f1e191ddac67e3201e` | `stake_test17pqhxx5a2tuwnrttad75jh050cmstglx78serhdvvl3jq8svj6zuz` |
+| revoked (withdraw) | `d7c55d00a79a54b56f57b5ed715aba039bba1d7eb3fb501ef8384c02` | `stake_test17rtu2hgq57d9fdt027676u26hgpehwsa06elk5q7lquycqskm6sa6` |
+| inbox (spend) | `5386670a278d7fe1ea2eea6d37ac7636f2bcc1f8f6a95372ccd1ab8a` | `addr_test1wpfcvec2y7xhlc029m4x6davwcm090xplrm2j5mjeng6hzs3mx2jm` |
+| refs (spend) | `ad9beb5c8d74ecb7397786cfe2ae74aed35fdd294434b502da74b42e` | `addr_test1wzkeh66u346wedeew7rvlc4wwjhdxh7a99zrfdgzmf6tgtsm78nm3` |
+
+### What happened on it
+
+| Step | Transaction |
+|---|---|
+| Publish the scripts (1 of 2) | [`0dfd811a…`](https://preprod.cardanoscan.io/transaction/0dfd811a456c696eea3f1f58444f54b6778d3b5cdf7c1cbd475e79138d0874d4) |
+| Publish the scripts (2 of 2) | [`ff5df57e…`](https://preprod.cardanoscan.io/transaction/ff5df57e357a626d80722d664d59f23a8546d99ee8fd8d3cacf929fd86ef1f76) |
+| Create the account with 100 ADA | [`addb44fe…`](https://preprod.cardanoscan.io/transaction/addb44fed42bc9c72f2b230b1397390d1b245c051d4d909aa9487b25f56bb3e2) |
+| Agent: Minswap order, 10 ADA for ≥ 825.51 MIN (filled: 842.36 MIN) | [`af3b166e…`](https://preprod.cardanoscan.io/transaction/af3b166e018ffd7c9ad09578e63b8793d7aa98453f5aebabbbd86c5ab0ca5ef3) |
+| Agent: pay the owner 1 ADA | [`db52102e…`](https://preprod.cardanoscan.io/transaction/db52102e1fa61efa83c7ea691598375d9e40c0f3c68d44c0ae3fa09ef694b719) |
+| LLM agent (asked in chat): order, 5 ADA for ≥ 412.74 MIN (filled: 421.16 MIN) | [`22a26a6e…`](https://preprod.cardanoscan.io/transaction/22a26a6e0f6cb50ebe3b533c8196ec5285fcec2b55d97fe7b1321c88d28e377e) |
+| Agent: collect both fills from the inbox into the account | [`3c063f9a…`](https://preprod.cardanoscan.io/transaction/3c063f9aa6b76e24dea9be130f243f055d06fcdd42b3373ec90ff9180e43a27f) |
+
+All seven attacks, signed with the agent's real key, were refused by the
+scripts with their expected codes: `E_PAYEE`, `E_BUDGET`, `E_MINRECV`,
+`E_RECEIVER`, `E_CANCEL`, `E_CAP`, `E_POOL`.
