@@ -590,3 +590,10 @@ footer { position: relative; }
 .challenger-flash .new-challenger { width: 100%; box-shadow: 0 0 0 6px var(--ink0, #0A0618); }
 .challenger-flash .nc-text { font-size: clamp(18px, 4vw, 44px); padding: 34px 10px; }
 @keyframes cf-in { 0% { opacity: 0; } 6% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Open matches board */
+.open-matches { margin: 8px 0 22px; }
+.open-matches .live-count { color: var(--gold); }
+.match-row { cursor: default; }
+.match-row .take { margin-left: auto; }
+.match-row .class-tag { font-size: 10px; }

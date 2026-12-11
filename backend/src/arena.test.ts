@@ -316,6 +316,28 @@ describe("a whole duel through the API and the runner (fake arena, fast clock)",
     expect(events.filter((e: any) => e.side === "a" && /^Orders closed/.test(e.title)).length).toBe(1);
   }, 60_000);
 
+  it("lists an open duel on the public board until someone takes it", async () => {
+    const { app, alice, bob, tick } = await rig([3000, 3000], async () => ({ action: "hold", pct: 0, reason: "Waiting.", by: "rules" }));
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Hold.", style: "degen", aggression: 5 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const board = async () => (await (await app.request("/api/lobbies")).json()) as any[];
+    expect(await board()).toEqual([]);
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, stakeAda: 10, wallet: { utxos: [], changeAddress: alice.address } });
+    // Not on the board until the open is on-chain.
+    expect(await board()).toEqual([]);
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    const listed = await board();
+    expect(listed.map((d) => d.id)).toEqual([open.duelId]);
+    expect(listed[0]).toMatchObject({ stake: "10000000", a: { agentName: "Alpha", style: "degen" } });
+    expect(listed[0].joinBy).toBeGreaterThan(Date.now());
+    // Anyone signed in can take it from the board; then it's gone.
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(2000);
+    expect(await board()).toEqual([]);
+  }, 60_000);
+
   it("waits for the chain tip to pass the grace before settling, so the node takes it the first time", async () => {
     const { app, arena, alice, bob, tick, now } = await rig([3000, 5000], async () => ({ action: "hold", pct: 0, reason: "Waiting.", by: "rules" }));
     // The node's tip trails the wall clock by 30 s.

@@ -229,6 +229,18 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     return json(c, store.duelsOf(m.pkh).sort((x, y) => y.createdAt - x.createdAt).map(brief));
   });
 
+  /** Public: the open matches board. Duels waiting for a challenger, the longest-waiting first, so a quick match takes the oldest. */
+  app.get("/api/lobbies", (c) => {
+    const now = svc ? svc.arena.now() : Date.now();
+    const open = store
+      .duels()
+      .filter((d) => d.state === "lobby" && d.joinBy > now && (!svc || d.mode === svc.arena.mode))
+      .sort((x, y) => x.createdAt - y.createdAt)
+      .slice(0, 50)
+      .map((d) => ({ ...brief(d), joinBy: d.joinBy, a: { ...brief(d).a, style: store.playbook(d.a.agentId)?.style ?? "steady" } }));
+    return json(c, open);
+  });
+
   /** Public: the challenge page and spectators read it without signing in. */
   app.get("/api/duels/:id", (c) => {
     const d = store.duel(c.req.param("id"));

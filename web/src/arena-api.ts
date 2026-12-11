@@ -47,6 +47,12 @@ export interface DuelBrief {
   result?: DuelResult;
 }
 
+/** A duel on the open matches board: anyone signed in may join it. */
+export interface LobbyBrief extends DuelBrief {
+  joinBy: number;
+  a: { agentName: string; ownerPkh: string; style: Style };
+}
+
 export interface SideSnapshot {
   side: Side;
   ownerPkh: string;
@@ -118,6 +124,8 @@ export const arenaApi = {
   join: (id: string, body: { agentId: string; wallet: WalletInput }) => r<Built>("POST", `/api/duels/${id}/join`, body),
   submit: (id: string, txHex: string) => r<{ txHash: string }>("POST", `/api/duels/${id}/submit`, { txHex }),
   duels: () => r<DuelBrief[]>("GET", "/api/duels"),
+  /** Public: duels waiting for a challenger, the longest-waiting first. An older backend has no board: empty. */
+  lobbies: () => r<LobbyBrief[]>("GET", "/api/lobbies").catch(() => [] as LobbyBrief[]),
   duel: (id: string) => r<{ duel: DuelBrief; snapshot: DuelSnapshot | null; events: DuelEvent[] }>("GET", `/api/duels/${id}`),
   command: (id: string, text: string) => r<{ ok: true; side: Side }>("POST", `/api/duels/${id}/command`, { text }),
 };

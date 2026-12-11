@@ -163,7 +163,7 @@ function Lobby(p: { snap: DuelSnapshot; mySide: Side | null; player: Player | nu
           </div>
           {s.state !== "signing" && (
             <>
-              <p className="lede">Send this to a friend. The bell starts the moment they accept.</p>
+              <p className="lede">You're on the OPEN MATCHES board: anyone can take you on. Or send this link to a friend. The bell starts the moment someone accepts.</p>
               <div className="ticket">
                 <div className="ticket-head">
                   <span>CHALLENGE</span>

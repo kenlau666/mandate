@@ -13,6 +13,7 @@ import { type Player, connectCip30, demoPlayer, forgetDemoWallet, forgetTestWall
 import { Rescue } from "./Rescue";
 import { CORNER, Robot } from "./Robot";
 import { music } from "./music";
+import { OpenMatches } from "./OpenMatches";
 import { justUnlocked, musicOn, setMusic, setSfx, sfx, unlock, useAudioStatus } from "./sfx";
 
 /** Hash routes, so a challenge link works on any static host. */
@@ -275,7 +276,7 @@ function Hero(p: { mode: string; player: Player | null; onCip30: (id: string) =>
         </div>
       </div>
       <p className="lede center dialog">
-        Tell a bot how to trade in one sentence. Stake tADA and challenge a friend's bot. Both bots trade the same Cardano pool on their own while you shout
+        Tell a bot how to trade in one sentence. Stake tADA and take on anyone's bot in an open match, or challenge a friend. Both bots trade the same Cardano pool on their own while you shout
         orders from the corner. At the bell, <b className="gold-text">the bot worth more takes both bots, tokens and all.</b>
       </p>
       <Steps at={1} />
@@ -291,6 +292,7 @@ function Hero(p: { mode: string; player: Player | null; onCip30: (id: string) =>
           </>
         )}
         {p.mode === "fake" && !p.player && <p className="muted small">Practice arena: a demo wallet is enough and no real tADA moves. Two tabs = two players.</p>}
+        {p.mode !== "off" && <OpenMatches go={(h) => (location.hash = h)} title="IN THE RING NOW" />}
       </div>
     </section>
   );
@@ -365,12 +367,13 @@ function Home({ go }: { go: (h: string) => void }) {
     <section className="garage">
       <Steps at={1} />
       <h1 className="shout-title">THE GARAGE</h1>
+      <OpenMatches me={me} go={go} title="OPEN MATCHES" empty="Nobody's in the ring right now. Pick a fighter below and open a match: it shows up here for anyone to take." />
       <FighterSelect onPick={(a) => go(`#/fight/${a.id}`)} onNew={() => go("#/agents/new")} />
       <h2 className="shout-title small">FIGHT RECORD</h2>
       {duels === null ? (
         <p className="muted">Loading…</p>
       ) : shown.length === 0 ? (
-        <div className="empty">No fights yet. Pick a fighter above and send it into the ring, or open a friend's challenge link.</div>
+        <div className="empty">No fights yet. Take an open match above, or pick a fighter and open one.</div>
       ) : (
         <ul className="duels">
           {shown.map((d) => {

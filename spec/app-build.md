@@ -157,3 +157,8 @@ Every sound is made in the browser: WebAudio for effects and music, the browser'
 - **Orders close early.** The runner's `orderLifeMs` (5 minutes on the real chain, 0 in the fake) closes new orders at bell − max(cutoff, `orderLifeMs`): a new phase `closed` in which bots don't decide, each bot says once that orders are closed, and pending orders may still fill. At the cutoff the runner still cancels what is unfilled. The snapshot's `rules.ordersCloseMs` drives the duel page's LOCKED segment and its "Last call!".
 - **More trading.** The AI is told how many seconds are left before orders close and how many trades it has room for, and is nudged to act whenever it has a reason. Real duels tick every 10 s (was 20) and decide every 15 s (was 25). Real rounds are 10, 15 or 20 minutes, 15 by default (was 8, 10, 15).
 - **Live score.** A pending order's 2 tADA deposit counts in the score, since it returns on a fill or a cancel.
+
+## Open matches (12 Dec)
+
+- **The board.** `GET /api/lobbies` (public, no sign-in) lists duels waiting for a challenger: state `lobby`, before `joinBy`, in the server's arena mode, the longest-waiting first, at most 50, each with the creator's agent name and style, the stake, the round length and `joinBy`.
+- **Anyone can take one.** Joining was already open to any signed-in player but the creator; the board makes the duels findable. The title screen ("IN THE RING NOW"), the garage ("OPEN MATCHES") and the fight setup ("RIVALS IN THE RING", others' duels only) show it, refreshed every 6 s; FIGHT! opens the duel's challenge screen. A duel you open goes on the board by itself, and the waiting screen says so; the challenge link still works for a friend.

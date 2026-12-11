@@ -4,6 +4,7 @@ import { type Agent, arenaApi } from "./arena-api";
 import { STYLE_INFO, Steps } from "./Agents";
 import { errorMessage } from "./format";
 import type { Player } from "./player";
+import { OpenMatches } from "./OpenMatches";
 import { CORNER, Robot } from "./Robot";
 import { sfx } from "./sfx";
 
@@ -56,9 +57,16 @@ export function Fight(p: { agentId: string; player: Player; mode: "fake" | "real
         </div>
         <div className="vs-side corner-b mystery-side">
           <div className="mystery">?</div>
-          <div className="plate corner-b">YOUR FRIEND</div>
+          <div className="plate corner-b">ANY RIVAL</div>
         </div>
       </div>
+
+      <OpenMatches
+        me={p.player.pkh}
+        go={(h) => (location.hash = h)}
+        title="RIVALS IN THE RING"
+        only={(d) => d.a.ownerPkh !== p.player.pkh}
+      />
 
       <div className="panel bet">
         <div className="bet-row">
