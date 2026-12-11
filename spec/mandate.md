@@ -38,11 +38,41 @@ library's code; see `on-chain/validators/VENDORED.md`.
 |---|---|---|
 | `smart_wallet` | seed, settings policy and name, wallet token name, `admin` = owner key | The account. `Spend` needs the settings signers **and** every spender script below. `UpdatePermissions` and `Close` need only the owner. |
 | `settings` | seed, propose and apply auth = owner key, apply delay, token name | `current` = `WalletConfig { members: [agent], threshold: 1 }` |
-| `lovelace_spending_period_limit` | wallet, token, `interval` = 1 day, `max_spend` | Daily ADA budget. State `{ period, acc_spend }` lives in the wallet datum. |
 | `full_recipient_allow_list` | wallet, token, `allowed` addresses | Funds may only leave to: the owner, the Minswap V2 order address, payees the owner approved. |
 | `fee_cap` | wallet, token, `max_fee` | The fee cannot be used to burn the account's ADA. |
 
+The library's `lovelace_spending_period_limit` stays in the blueprint, unchanged
+(a test proves it), but Mandate uses its own `budget` below instead.
+
 ### Ours (`on-chain/validators/mandate/`)
+
+#### `budget` (spender, withdraw-0, stateful)
+
+Parameters: wallet credential, wallet token name, `interval` = 1 day,
+`max_spend`, `order_script` (the Minswap V2 order validator's hash), `deposit`
+= 2 ADA.
+
+The daily ADA budget. It is ContractsLibrary's `lovelace_spending_period_limit`
+(same state `{ period, acc_spend }` in the wallet datum, same fixed periods,
+same checks, same initial state) with one change to what a transaction is
+charged:
+
+```
+charged = max(0, net_outflow - Σ returned_deposit(o) for o in outputs)
+returned_deposit(o) = min(deposit, lovelace(o) - sold - batcher_fee)   (0 if negative)
+```
+
+for each output `o` at `order_script` whose datum is a `SwapExactIn` order with
+a specific amount (`sold` is the swap amount when it sells asset A, ADA; else
+0). Anything else gives 0. The deposit is not spent: `order_guard` forces the
+order's success and refund receiver to be the inbox and its canceller to be
+the owner, so it can only come back to the account. Deposits only offset ADA
+that left; they never add budget (the `max(0, …)`).
+
+Why not the library script: its `smart_wallet` refuses any `Spend` that adds
+value, so the inbox sweep has to use `Deposit`, which runs no spender script.
+The returned deposit could never be credited back, and every order would cost
+2 ADA of budget it does not spend.
 
 #### `order_guard` (spender, withdraw-0, stateless)
 
@@ -106,7 +136,7 @@ redeemer failed and reports it with these codes:
 |---|---|
 | `smart_wallet` (`Spend`, missing agent signature) | `E_SIG` |
 | `full_recipient_allow_list` | `E_PAYEE` |
-| `lovelace_spending_period_limit` | `E_BUDGET` |
+| `budget` (ours, but no trace code: it fails by `expect` like the library rule) | `E_BUDGET` |
 | `fee_cap` | `E_TXFEE` |
 
 ## Parameter order
@@ -152,6 +182,7 @@ Each script's hash depends only on scripts above it:
 ## Known limits (MVP)
 
 - Only `SwapExactIn` orders. Stop-loss, OCO and limit orders come next.
-- The daily budget counts ADA only. Tokens can leave only to allowed
+- The daily budget counts ADA only, and charges an order's ADA sold, its
+  batcher fee and the network fee, but not its deposit. Tokens can leave only to allowed
   addresses, and only to the order address through the guard.
 - Changing the rules means swapping script instances (one owner update).

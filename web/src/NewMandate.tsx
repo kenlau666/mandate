@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BOUNDS, type DraftMandate, clampDraft } from "mandate-off-chain";
+import { BOUNDS, type DraftMandate, clampDraft, fullOrdersPerDay, orderBudgetCost } from "mandate-off-chain";
 
 import { type PoolQuote, api } from "./api";
 import { errorMessage } from "./format";
@@ -134,7 +134,7 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
           <Row label="Name" o={origin("name", draft.name, a.name)}>
             <input value={draft.name} onChange={(e) => set({ name: e.target.value })} />
           </Row>
-          <Row label="Daily budget" o={origin("dailyBudgetAda", draft.dailyBudgetAda, a.dailyBudgetAda)} hint="Everything the agent spends in a day (UTC), fees included.">
+          <Row label="Daily budget" o={origin("dailyBudgetAda", draft.dailyBudgetAda, a.dailyBudgetAda)} hint="What the agent spends in a day (UTC): what it sells or pays, and fees. Order deposits come back, so they do not count.">
             <Num value={draft.dailyBudgetAda} onChange={(v) => set({ dailyBudgetAda: v })} bounds={BOUNDS.dailyBudgetAda} unit="ADA a day" />
           </Row>
           <Row label="Lasts" o={origin("expiresInDays", draft.expiresInDays, a.expiresInDays)} hint="After this the agent can do nothing; you can still exit.">
@@ -149,6 +149,7 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
                 <div className="stack">
                   <Num value={pool.maxPerOrderAda} onChange={(v) => upd({ maxPerOrderAda: v })} bounds={BOUNDS.maxPerOrderAda} unit="ADA at most per order" />
                   <Num value={pool.maxPriceAda} onChange={(v) => upd({ maxPriceAda: v })} bounds={[0, 1e9]} unit={`ADA per ${pool.pair.split("/")[1]} at most`} step="any" />
+                  <OrderCost draft={draft} pool={pool} />
                   {now !== null && (
                     <small className={now > pool.maxPriceAda ? "warn-text" : "muted"}>
                       now {now.toPrecision(4)} ADA{now > pool.maxPriceAda ? ": above your limit, so the agent will wait" : ""}
@@ -237,6 +238,20 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
         </button>
       </div>
     </section>
+  );
+}
+
+/** What a full order uses of the daily budget, so the budget's size is not a surprise. */
+function OrderCost({ draft, pool }: { draft: DraftMandate; pool: DraftMandate["pools"][number] }) {
+  const c = orderBudgetCost(pool.maxPerOrderAda, draft.maxBatcherFeeAda);
+  const n = fullOrdersPerDay(draft, pool);
+  const r = (x: number) => Number(x.toFixed(2));
+  return (
+    <small className={n === 0 ? "warn-text" : "muted"}>
+      A full order uses about {r(c.totalAda)} ADA of the budget: {r(c.swapAda)} sold, up to {r(c.batcherAda)} to the batcher, about {c.networkAda}{" "}
+      network fee. Its {c.depositAda} ADA deposit is not counted: it comes back to the account.{" "}
+      {n === 0 ? "The daily budget is too small for even one full order." : `${draft.dailyBudgetAda} ADA a day fits ${n} full order${n === 1 ? "" : "s"}.`}
+    </small>
   );
 }
 

@@ -42,7 +42,10 @@ export function validatorCode(suffix: string, blueprint = bundledBlueprint): str
 export const TITLES = {
   smartWallet: "smart_wallet.smart_wallet.spend",
   settings: "settings.settings.spend",
-  budget: "lovelace_spending_period_limit.lovelace_spending_period_limit.withdraw",
+  /** Mandate's own: the library's daily limit, minus Minswap order deposits. */
+  budget: "budget.budget.withdraw",
+  /** The library's daily limit, vendored unchanged (kept to prove it is unchanged). */
+  libraryBudget: "lovelace_spending_period_limit.lovelace_spending_period_limit.withdraw",
   payees: "full_recipient_allow_list.full_recipient_allow_list.withdraw",
   txFee: "fee_cap.fee_cap.withdraw",
   guard: "order_guard.order_guard.withdraw",

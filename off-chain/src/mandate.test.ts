@@ -1,17 +1,18 @@
-import { resolveScriptHash, serializeAddressObj, pubKeyAddress, serializeData } from "@meshsdk/core";
+import { applyParamsToScript, resolveScriptHash, serializeAddressObj, pubKeyAddress, serializeData } from "@meshsdk/core";
 import {
   SETTINGS_TOKEN_NAME,
   feeCapScript,
   fullRecipientAllowListScript,
+  lovelaceSpendingPeriodLimitParamsToData,
   lovelaceSpendingPeriodLimitScript,
   settingsScript,
   smartWalletScript,
 } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
-import { hasBundledBlueprint } from "./blueprint.js";
+import { TITLES, hasBundledBlueprint, validatorCode } from "./blueprint.js";
 import { DAY_MS, WALLET_TOKEN_NAME, deriveAccount } from "./mandate/account.js";
-import { MINSWAP_V2_PREPROD, quoteExactIn, swapExactInDatum } from "./mandate/minswap.js";
+import { MINSWAP_V2_PREPROD, ORDER_DEPOSIT_LOVELACE, quoteExactIn, swapExactInDatum } from "./mandate/minswap.js";
 import { spendWindow } from "./mandate/txs.js";
 import type { AccountKeys, MandateRules } from "./mandate/types.js";
 
@@ -41,6 +42,7 @@ const rules: MandateRules = {
   ],
   maxBatcherFee: 2_000_000n,
   expiresAt: Date.UTC(2027, 0, 1),
+  budgetRule: "no-deposit",
 };
 
 describe.skipIf(!hasBundledBlueprint())("Mandate account", () => {
@@ -71,9 +73,27 @@ describe.skipIf(!hasBundledBlueprint())("Mandate account", () => {
     );
     const byName = (n: string) => account.spenders.find((s) => s.name === n)!.hash;
     const scope = { wallet, walletTokenName: WALLET_TOKEN_NAME };
-    expect(byName("budget")).toBe(
-      hash(lovelaceSpendingPeriodLimitScript({ ...scope, interval: DAY_MS, maxSpend: 100_000_000 })),
+    // The budget is Mandate's own (the library's rule minus order deposits);
+    // the library's own copy stays in the blueprint, unchanged.
+    const limit = { ...scope, interval: DAY_MS, maxSpend: 100_000_000 };
+    const v3 = (code: string) => resolveScriptHash(code, "V3");
+    expect(v3(applyParamsToScript(validatorCode(TITLES.libraryBudget), lovelaceSpendingPeriodLimitParamsToData(limit), "Mesh"))).toBe(
+      hash(lovelaceSpendingPeriodLimitScript(limit)),
     );
+    expect(byName("budget")).toBe(
+      v3(
+        applyParamsToScript(
+          validatorCode(TITLES.budget),
+          [...lovelaceSpendingPeriodLimitParamsToData(limit), rules.orderScriptHash, Number(ORDER_DEPOSIT_LOVELACE)],
+          "Mesh",
+        ),
+      ),
+    );
+    expect(byName("budget")).not.toBe(hash(lovelaceSpendingPeriodLimitScript(limit)));
+    // An account made before (no budgetRule) still derives the library's budget.
+    const older = deriveAccount({ keys, rules: { ...rules, budgetRule: undefined }, networkId: 0 });
+    expect(older.spenders.find((x) => x.name === "budget")!.hash).toBe(hash(lovelaceSpendingPeriodLimitScript(limit)));
+    expect(older.wallet.hash).toBe(account.wallet.hash);
     expect(byName("payees")).toBe(
       hash(fullRecipientAllowListScript({ ...scope, allowed: account.allowedRecipients })),
     );

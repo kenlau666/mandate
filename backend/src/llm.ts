@@ -73,6 +73,7 @@ export async function draftMandate(intent: string, prices: Record<string, number
     "- maxBatcherFeeAda: the most a DEX batcher may take per order (default 2).",
     `- pools: pools the agent may buy on, from: ${PREPROD_POOLS.map((p) => p.pair).join(", ")}. For each: maxPerOrderAda (most ADA one order sells) and maxPriceAda (the most ADA the agent may pay for ONE token).`,
     "- payees: people or services the agent may pay, each {label, address}. Only addresses the owner wrote out; never invent one. Paying the owner back is always allowed and is not a payee.",
+    "Each order uses about 2.65 ADA of the daily budget beyond the ADA it sells: up to maxBatcherFeeAda to the batcher and about 0.65 ADA of network fee (its 2 ADA deposit is not counted; it comes back). When you choose the budget yourself, size it so the orders fit. When the owner states a budget, keep it, and if it fits fewer orders than they seem to expect, say so in notes.",
     "- stated: the names of the fields above whose values the owner's words gave. Leave out fields you chose yourself.",
     "- notes: anything the owner asked for that these fields cannot express, in one sentence; else empty.",
     "Current prices in ADA per token: " +

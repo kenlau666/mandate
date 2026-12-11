@@ -1,5 +1,7 @@
 import type { MeshWallet, UTxO } from "@meshsdk/core";
 import {
+  ORDER_DEPOSIT_LOVELACE,
+  orderBudgetCost,
   type Account,
   type Bag,
   type Payout,
@@ -56,6 +58,31 @@ export class AgentService {
     private keystore: Keystore,
   ) {}
 
+  /**
+   * The account's chain state. An indexer can briefly answer "no UTxOs" for
+   * an address right after a block, so a missing wallet is read again (twice,
+   * a second apart) before it is believed.
+   */
+  async read(account: Account) {
+    for (let i = 0; ; i++) {
+      const s = await readAccount(this.chain.provider, account);
+      if (s.wallet || i === 2) return s;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+
+  /** The agent's collateral UTxO, read again in the same way if none shows. */
+  async collateral(agentAddress: string) {
+    for (let i = 0; ; i++) {
+      try {
+        return pickCollateral(await this.chain.provider.fetchAddressUTxOs(agentAddress));
+      } catch (e) {
+        if (i === 2) throw e;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+  }
+
   async load(accountId: string): Promise<Loaded> {
     const hit = this.loaded.get(accountId);
     if (hit) return hit;
@@ -85,7 +112,7 @@ export class AgentService {
   async status(accountId: string) {
     const { record, account, agent } = await this.load(accountId);
     const [s, agentUtxos] = await Promise.all([
-      readAccount(this.chain.provider, account),
+      this.read(account),
       this.chain.provider.fetchAddressUTxOs(agent.address).catch(() => [] as UTxO[]),
     ]);
     const rules = account.rules;
@@ -172,6 +199,8 @@ export class AgentService {
       maxPerOrderAda: ada(p.rule.maxIn),
       withinFloor: p.expected === undefined ? null : p.expected >= p.floor,
       withinCap: p.swapAmount <= p.rule.maxIn,
+      /** What this order uses of today's budget: the ADA sold, the 2 ADA deposit, the batcher's fee and the network fee. */
+      budgetCostAda: orderBudgetCost(amountAda, ada(l.account.rules.maxBatcherFee)).totalAda,
     };
   }
 
@@ -213,6 +242,7 @@ export class AgentService {
         maxBatcherFee: rules.maxBatcherFee,
       }),
       label: "order",
+      deposit: ORDER_DEPOSIT_LOVELACE,
     };
   }
 
@@ -220,7 +250,7 @@ export class AgentService {
   async sweep(accountId: string) {
     return this.serial(accountId, async (): Promise<ActionResult> => {
       const l = await this.load(accountId);
-      const s = await readAccount(this.chain.provider, l.account);
+      const s = await this.read(l.account);
       if (!s.wallet) return { ok: false, reason: "The account is closed." };
       if (s.inbox.length === 0) return { ok: false, reason: "Nothing in the inbox to collect." };
       try {
@@ -251,11 +281,11 @@ export class AgentService {
    */
   async submitOrExplain(l: Loaded, payouts: Payout[], actor: "agent" | "attacker", summary: string, dryRun = false): Promise<ActionResult> {
     const accountId = l.record.id;
-    const s = await readAccount(this.chain.provider, l.account);
+    const s = await this.read(l.account);
     if (!s.wallet || !s.settings) return { ok: false, reason: "The account is closed." };
     let built;
     try {
-      const collateral = pickCollateral(await this.chain.provider.fetchAddressUTxOs(l.agent.address));
+      const collateral = await this.collateral(l.agent.address);
       built = await buildAgentSpend(
         this.chain.builder,
         { account: l.account, state: s.wallet, settings: s.settings, refs: s.refs, payouts, ttlMs: this.chain.via === "devnet" ? 60_000 : 600_000 },

@@ -21,6 +21,7 @@ import {
 } from "@contracts-library/meshjs";
 
 import { TITLES, type ScriptName, validatorCode } from "../blueprint.js";
+import { ORDER_DEPOSIT_LOVELACE } from "./minswap.js";
 import type { AccountKeys, MandateRules, PoolRule } from "./types.js";
 
 /** Asset name of the wallet NFT: hex of "WALLET". */
@@ -61,6 +62,19 @@ function apply(name: ScriptName, params: Data[]): Script {
   const code = applyParamsToScript(validatorCode(TITLES[name]), params, "Mesh");
   const script: PlutusScript = { code, version: "V3" };
   return { name, script, hash: resolveScriptHash(code, "V3") };
+}
+
+/** The account's daily budget script: Mandate's own, or (older accounts) the library's. */
+function budgetScript(rules: MandateRules, scope: { wallet: { kind: "script"; hash: string }; walletTokenName: string }): Script {
+  const limit = lovelaceSpendingPeriodLimitParamsToData({
+    ...scope,
+    interval: DAY_MS,
+    maxSpend: Number(rules.dailyBudgetLovelace),
+  });
+  if (rules.budgetRule === "no-deposit") {
+    return apply("budget", [...limit, rules.orderScriptHash, Number(ORDER_DEPOSIT_LOVELACE)]);
+  }
+  return { ...apply("libraryBudget", limit), name: "budget" };
 }
 
 function spender(s: Script, networkId: 0 | 1, initialData: Data): Spender {
@@ -142,14 +156,7 @@ export function deriveAccount(input: {
 
   const spenders: Spender[] = [
     spender(
-      apply(
-        "budget",
-        lovelaceSpendingPeriodLimitParamsToData({
-          ...scope,
-          interval: DAY_MS,
-          maxSpend: Number(rules.dailyBudgetLovelace),
-        }),
-      ),
+      budgetScript(rules, scope),
       networkId,
       spendingPeriodStateToData({ period: 0, accSpend: 0 }),
     ),

@@ -88,6 +88,7 @@ async function utxosAt(provider: YaciProvider, address: string, atLeast: number)
       pools: [{ lpPolicy: "aa".repeat(28), lpName: "bb".repeat(32), aToB: true, maxIn: 30n * ADA, minOutNum: 80n, minOutDen: 1n, label: "ADA/TEST" }],
       maxBatcherFee: 2n * ADA,
       expiresAt: Date.now() + 86_400_000,
+      budgetRule: "no-deposit",
     };
 
     // The owner sets up the account: four chained transactions.

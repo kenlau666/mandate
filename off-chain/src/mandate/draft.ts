@@ -40,6 +40,34 @@ export const BOUNDS = {
   maxPerOrderAda: [1, 500],
 } as const;
 
+/** Minswap's order deposit. It returns to the account's inbox when the order fills or is cancelled. */
+export const ORDER_DEPOSIT_ADA = 2;
+/** A typical network fee for one agent transaction on this account (measured on preprod: 0.6–0.7 ADA). */
+export const TYPICAL_TX_FEE_ADA = 0.65;
+
+/**
+ * What one swap uses of the daily budget: the ADA it sells, the batcher's fee
+ * and the network fee. The order's deposit leaves the account too but is not
+ * charged, because it always comes back.
+ */
+export function orderBudgetCost(swapAda: number, maxBatcherFeeAda: number) {
+  const fees = maxBatcherFeeAda + TYPICAL_TX_FEE_ADA;
+  return {
+    swapAda,
+    depositAda: ORDER_DEPOSIT_ADA,
+    batcherAda: maxBatcherFeeAda,
+    networkAda: TYPICAL_TX_FEE_ADA,
+    /** Charged beyond the ADA sold: batcher + network. */
+    overheadAda: fees,
+    totalAda: swapAda + fees,
+  };
+}
+
+/** How many full-size orders on `pool` one day's budget covers. */
+export function fullOrdersPerDay(draft: Pick<DraftMandate, "dailyBudgetAda" | "maxBatcherFeeAda">, pool: Pick<DraftPool, "maxPerOrderAda">) {
+  return Math.floor(draft.dailyBudgetAda / orderBudgetCost(pool.maxPerOrderAda, draft.maxBatcherFeeAda).totalAda);
+}
+
 const clamp = (v: unknown, [lo, hi]: readonly [number, number], fallback: number) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
@@ -133,6 +161,7 @@ export function compileDraft(
       };
     }),
     expiresAt: now + draft.expiresInDays * 86_400_000,
+    budgetRule: "no-deposit",
   };
 }
 

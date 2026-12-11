@@ -182,6 +182,14 @@ export interface Payout {
   value: Bag;
   datum?: Data;
   label?: string;
+  /**
+   * For a Minswap order: the deposit it holds, which the budget does not
+   * charge (it comes back to the account). Must match what the on-chain
+   * budget works out: what the order holds beyond the ADA it sells and the
+   * batcher fee, at most `ORDER_DEPOSIT_LOVELACE`. `orderLovelace` builds
+   * exactly that.
+   */
+  deposit?: bigint;
 }
 
 export interface AgentSpendParams {
@@ -235,7 +243,11 @@ export function agentSpendParts(p: AgentSpendParams): PartEntry[] {
   const walletIn = toBag(state.utxo.output.amount);
   const paid = addBags(...p.payouts.map((x) => x.value), new Map([["lovelace", p.fee]]));
   const left = subBag(walletIn, paid);
-  const txSpend = lovelaceOf(walletIn) - lovelaceOf(left);
+  // The on-chain budget's charge: net outflow minus order deposits, never below zero.
+  const deposits =
+    account.rules.budgetRule === "no-deposit" ? p.payouts.reduce((n, x) => n + (x.deposit ?? 0n), 0n) : 0n;
+  const outflow = lovelaceOf(walletIn) - lovelaceOf(left) - deposits;
+  const txSpend = outflow > 0n ? outflow : 0n;
   const w = spendWindow(account, state.budget, txSpend, p.now ?? Date.now(), p.ttlMs ?? 600_000);
 
   const spenders = currentSpenders(account, state).map((e) =>

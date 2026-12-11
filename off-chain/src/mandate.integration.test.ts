@@ -24,7 +24,7 @@ import { readAccount } from "./mandate/chain.js";
 import { buildAgentSpend, pickCollateral } from "./mandate/build.js";
 import { planSetup } from "./mandate/setup.js";
 import { errorText, explainFailure } from "./mandate/errors.js";
-import { orderLovelace, swapExactInDatum } from "./mandate/minswap.js";
+import { ORDER_DEPOSIT_LOVELACE, orderLovelace, swapExactInDatum } from "./mandate/minswap.js";
 import {
   type Payout,
   closeParts,
@@ -124,6 +124,7 @@ async function confirmed(provider: YaciProvider, txHash: string) {
       pools: [{ ...pool, aToB: true, maxIn: 30n * ADA, minOutNum: 80n, minOutDen: 1n }],
       maxBatcherFee: 2n * ADA,
       expiresAt: Date.now() + 86_400_000,
+      budgetRule: "no-deposit",
     };
     const account = deriveAccount({
       keys: {
@@ -238,9 +239,17 @@ async function confirmed(provider: YaciProvider, txHash: string) {
         address: orderAddress,
         value: new Map([["lovelace", orderLovelace(d)]]),
         datum: swapExactInDatum(d),
+        deposit: ORDER_DEPOSIT_LOVELACE,
       };
     };
+    const spentBefore = BigInt(s.wallet.budget.accSpend);
     const orderTx = await agentRun([order()]);
+    s = await state();
+    // 28.3 ADA left the account (25 sold, 1.3 batcher fee, 2 deposit) plus the
+    // network fee; the budget charges all of it but the deposit.
+    const charged = BigInt(s.wallet.budget.accSpend) - spentBefore;
+    expect(charged).toBeGreaterThan(26_300_000n);
+    expect(charged).toBeLessThan(27_300_000n);
 
     // 5. Attacks with the real agent key, each rejected with its reason.
     const pay = (address: string, ada: bigint): Payout => ({ address, value: new Map([["lovelace", ada * ADA]]) });

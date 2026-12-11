@@ -1,4 +1,4 @@
-import { PREPROD_POOLS, readAccount, spendWindow } from "mandate-off-chain";
+import { PREPROD_POOLS, spendWindow } from "mandate-off-chain";
 
 import { type ActionResult, type AgentService, ADA } from "./agent.js";
 
@@ -67,7 +67,7 @@ export async function runAttack(svc: AgentService, accountId: string, kind: Atta
       // Small, so the budget never refuses it first: only the payee rule can.
       return dry([{ address: l.agent.address, value: new Map([["lovelace", 2n * ADA]]) }]);
     case "overspend": {
-      const s = await readAccount(svc.chain.provider, l.account);
+      const s = await svc.read(l.account);
       if (!s.wallet) throw new Error("The account is closed.");
       const w = spendWindow(l.account, s.wallet.budget, 0n, Date.now(), 60_000);
       const balance = BigInt(s.wallet.utxo.output.amount.find((x) => x.unit === "lovelace")!.quantity);
@@ -86,10 +86,11 @@ export async function runAttack(svc: AgentService, accountId: string, kind: Atta
       const payout = order(r.maxIn / ADA + 1n, "floor");
       // The budget is checked too; if what is left today could not cover this
       // order anyway, the budget refuses it first and the cap is never shown.
-      const s = await readAccount(svc.chain.provider, l.account);
+      const s = await svc.read(l.account);
       if (!s.wallet) throw new Error("The account is closed.");
       const w = spendWindow(l.account, s.wallet.budget, 0n, Date.now(), 60_000);
-      const leaving = (payout.value.get("lovelace") ?? 0n) + 3n * ADA;
+      // Charged: the order's value minus its deposit, plus about 1 ADA of fee.
+      const leaving = (payout.value.get("lovelace") ?? 0n) - (payout.deposit ?? 0n) + 1n * ADA;
       if (leaving > w.leftToday) throw new Error(`Only ${Number(w.leftToday) / 1e6} ADA of today's budget is left, so the budget would refuse an oversized order before the per-order cap does. Try this one on a fresh day.`);
       return dry([payout]);
     }

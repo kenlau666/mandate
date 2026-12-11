@@ -155,7 +155,9 @@ function Rules({ a }: { a: AccountDetail }) {
       <h3>What the agent may do</h3>
       <ul className="rules">
         <li>
-          Spend at most <b>{ada(a.rules.dailyBudgetLovelace)} ADA a day</b>, fees included, and nothing after <b>{when(a.expiresAt)}</b>.
+          Spend at most <b>{ada(a.rules.dailyBudgetLovelace)} ADA a day</b>, fees included
+          {a.rules.budgetRule === "no-deposit" ? " (order deposits come back, so they do not count)" : ", order deposits included"}, and nothing after{" "}
+          <b>{when(a.expiresAt)}</b>.
         </li>
         {a.pools.map((pl, i) => (
           <li key={i}>

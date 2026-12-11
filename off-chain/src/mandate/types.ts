@@ -34,6 +34,13 @@ export interface MandateRules {
   maxBatcherFee: bigint;
   /** POSIX ms after which no agent spend is valid. */
   expiresAt: number;
+  /**
+   * Which daily budget script the account uses. "no-deposit" (every account
+   * made from now on): Mandate's `budget`, which does not charge Minswap order
+   * deposits. Absent: ContractsLibrary's `lovelace_spending_period_limit`, as
+   * accounts made before it used; their scripts must still derive the same.
+   */
+  budgetRule?: "no-deposit";
 }
 
 /** Who owns the account, who acts for it, and the seeds that make it unique. */

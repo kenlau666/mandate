@@ -41,7 +41,7 @@ The walk-through:
  ┌──────────────────── Cardano (preprod) ────────────────────┐
  │  smart_wallet  (ContractsLibrary)  holds the funds          │
  │    every agent spend runs all of its spender scripts:       │
- │      lovelace_spending_period_limit   daily budget          │
+ │      budget             (ours*)       daily ADA budget      │
  │      full_recipient_allow_list        owner, payees, DEX    │
  │      fee_cap                          transaction fee cap   │
  │      order_guard        (ours)        Minswap order rules   │
@@ -50,6 +50,8 @@ The walk-through:
  │  inbox (ours): swap proceeds land here, swept back in       │
  │  refs (ours): the reference scripts, owner-only             │
  └─────────────────────────────────────────────────────────────┘
+   * the library's lovelace_spending_period_limit, minus Minswap
+     order deposits (they always come back, so they are not spent)
                                    ▲
  agent (backend) ──builds, signs──▶ pay · swap · collect        (only what the scripts allow)
    ▲        ▲
