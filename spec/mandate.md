@@ -179,6 +179,71 @@ Each script's hash depends only on scripts above it:
    run no spender script, so no agent action or rule state can block them.
 7. **Expiry.** After `expires_at` no agent spend validates.
 
+## Bot Brawl duels
+
+Two players each build a bot and stake the same amount of ADA. The bots trade
+the same pool for a fixed time; at the bell the bot holding more ADA takes
+both stakes, minus a fee. Each bot is a Mandate account (above) with one
+difference: its wallet's `admin` is not the owner's key but the duel script's
+credential. Creating the wallet, changing its rules and closing it all need
+the admin, so during a duel nobody can take a stake out. The agent still
+trades through the account's spender scripts.
+
+### `duel` (mint, spend, withdraw-0, publish)
+
+`on-chain/validators/mandate/duel.ak`, logic in `on-chain/lib/mandate/duel_rules.ak`.
+
+Parameters: a one-shot seed (one script instance per duel), the wallet token
+name. It mints one thread token, `DUEL`, kept in the **duel UTxO** at its own
+address, with datum:
+
+| Field | Meaning |
+|---|---|
+| `a`, `b` | `Player { key, payout, wallet, inbox }`; `b` is `None` until a friend joins |
+| `stake` | each bot wallet starts with exactly this much ADA |
+| `join_by` | POSIX ms; a friend must join before this |
+| `length` | duel length in ms, counted from the join |
+| `bell` | set at the join: the join's upper time bound + `length` |
+| `fee_to`, `fee_bps` | the fee's address and size (300 = 3%) |
+| `tie_bps` | a tie: balances at most this far apart, in basis points of the stake (50 = 0.5%) |
+
+| Handler | Allows |
+|---|---|
+| mint `Open` | spends the seed; mints one `DUEL` into a duel UTxO holding only ADA and the token, `b` and `bell` unset, valid fee bounds; A signs; the same transaction mints A's wallet NFT into A's wallet with exactly `stake` |
+| mint `End` | burns `DUEL` (only possible by spending the duel UTxO) |
+| spend `Join` | `b` unset; validity range ends by `join_by` and spans at most 2 minutes; the duel UTxO continues with only `b` and `bell` filled in; B's wallet is minted here with exactly `stake`; B's wallet, inbox and payout differ from A's; **both** A and B sign; no input from A's wallet |
+| spend `Settle` | after the bell; A or B signs; `DUEL` and both wallet NFTs burned (both wallets closed); pays by the rule below |
+| spend `Cancel` | `b` unset; A signs; `DUEL` and A's wallet NFT burned |
+| spend, no `DUEL` | stray funds at the script address: anyone may move them |
+| withdraw | the wallets' admin check: passes only if the transaction mints `DUEL` or spends the UTxO holding it. Those handlers check everything else |
+| publish | register: always. Unregister: only when `DUEL` is burned |
+
+**Settle rule.** Each bot's value is the ADA of its wallet and inbox inputs;
+tokens count as zero. Both started equal, so more ADA means a better return,
+and when both lost, the smaller loss wins.
+
+| Outcome | A gets at least | B gets at least | Fee address gets at least |
+|---|---|---|---|
+| `|a − b| × 10000 ≤ stake × tie_bps` | a | b | 0 |
+| a > b | (a + b) − fee | 0 | fee = (a + b) × fee_bps / 10000 |
+| b > a | 0 | (a + b) − fee | fee |
+
+**Trust.** The chain cannot see a wallet's rules from its hash, so each player
+checks the other's bot before signing: B's page recomputes A's script hashes
+before joining, and A's page checks B's before co-signing the join. Both sign
+the join, and only then does the clock start.
+
+### Duel transactions
+
+| # | Name | Signed by | Shape |
+|---|---|---|---|
+| D0 | Register | anyone | Registers the duel credential (its withdraw-0 cannot run in the same transaction that registers it). |
+| D1 | Open | A | Spends the seed; mints `DUEL` and A's wallet and settings NFTs; A's wallet admin is `Script(duel)`. |
+| D2 | Join | A and B | Spends the duel UTxO (`Join`); mints B's wallet and settings NFTs; sets the bell. |
+| D3 | Trade | each bot's agent | As transaction 3 above, per bot. |
+| D4 | Settle | A or B | After the bell: spends the duel UTxO (`Settle`) and both wallets (`Close`), burns the three NFTs, unregisters the wallets' spenders and the duel credential, pays out. |
+| D5 | Cancel | A | Before a join: spends the duel UTxO (`Cancel`) and A's wallet (`Close`). |
+
 ## Known limits (MVP)
 
 - Only `SwapExactIn` orders. Stop-loss, OCO and limit orders come next.
@@ -186,3 +251,11 @@ Each script's hash depends only on scripts above it:
   batcher fee and the network fee, but not its deposit. Tokens can leave only to allowed
   addresses, and only to the order address through the guard.
 - Changing the rules means swapping script instances (one owner update).
+- Duels: the clock rule that ends trading at the bell and allows only sales
+  in the final stretch is not built yet; until then the runner enforces it.
+- Duels: the inbox still accepts only the owner's key, so settle cannot spend
+  inbox UTxOs yet. Fills must be swept into the wallets before the bell.
+- Duels: an order still open at the bell is invisible to the settle. Its
+  refund goes to the inbox afterwards, outside the payout.
+- Duels: the stake deposits refunded when the wallets close go wherever the
+  settle's signer sends them (about 2 ADA per spender script).
