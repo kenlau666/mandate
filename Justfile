@@ -28,24 +28,63 @@ test-off-chain:
     @echo '{{BOLD + CYAN}}▶ off-chain · testing · MeshJS{{NORMAL}}'
     @just -f off-chain/Justfile test
 
+# --- Backend (Node: sign-in, agent keys, agent loop, MCP tools) ---
+build-backend:
+    @echo '{{BOLD + CYAN}}▶ backend · building · Node{{NORMAL}}'
+    @just -f backend/Justfile build
+
+test-backend:
+    @echo '{{BOLD + CYAN}}▶ backend · testing · Node{{NORMAL}}'
+    @just -f backend/Justfile test
+
+# --- MCP server (Claude Code, Codex… use an account's agent tools) ---
+build-mcp:
+    @echo '{{BOLD + CYAN}}▶ mcp · building · Node{{NORMAL}}'
+    @just -f mcp/Justfile build
+
+test-mcp:
+    @echo '{{BOLD + CYAN}}▶ mcp · testing · Node{{NORMAL}}'
+    @just -f mcp/Justfile test
+
+# --- Web app (React + Vite) ---
+build-web:
+    @echo '{{BOLD + CYAN}}▶ web · building · React{{NORMAL}}'
+    @just -f web/Justfile build
+
 # --- Devnet (Yaci DevKit) ---
 test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
 # --- Aggregate tasks ---
-build: build-on-chain build-off-chain
+build: build-on-chain build-off-chain build-backend build-mcp build-web
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
 # each component's tests in role order. A fullstack `protocol` component is the
 # blueprint producer, so it builds and tests first.
-test: build-on-chain test-on-chain test-off-chain test-integration
+test: build-on-chain test-on-chain test-off-chain build-off-chain test-backend test-mcp test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
 
 clean:
     just -f on-chain/Justfile clean
     just -f off-chain/Justfile clean
+    just -f backend/Justfile clean
+    just -f mcp/Justfile clean
+    just -f web/Justfile clean
     just -f devnet/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
+
+# The demo app against preprod, in one command: builds everything, then runs
+# the backend (http://127.0.0.1:8787) and the web app (http://localhost:5173)
+# until Ctrl-C. Secrets go in .env.local (see .env.example); with none set it
+# still runs, reading the chain through Koios's public API.
+frontend: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'kill 0' EXIT INT TERM
+    echo "Backend: http://127.0.0.1:8787   Web app: http://localhost:5173"
+    (cd backend && npm run --silent start) &
+    (cd web && npm run --silent dev) &
+    wait

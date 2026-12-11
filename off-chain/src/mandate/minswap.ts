@@ -1,4 +1,4 @@
-import { type Data, mConStr0, mConStr1 } from "@meshsdk/core";
+import { type Data, type IFetcher, type UTxO, deserializeDatum, mConStr0, mConStr1 } from "@meshsdk/core";
 import { addressToData } from "@contracts-library/meshjs";
 
 /**
@@ -75,4 +75,84 @@ export function quoteExactIn(
 ): bigint {
   const inAfterFee = amountIn * (feeDen - feeNum);
   return (inAfterFee * reserveOut) / (reserveIn * feeDen + inAfterFee);
+}
+
+/** The address every Minswap V2 pool sits at on preprod. */
+export const MINSWAP_V2_PREPROD_POOL_ADDRESS =
+  "addr_test1zrtt4xm4p84vse3g3l6swtf2rqs943t0w39ustwdszxt3l5rajt8r8wqtygrfduwgukk73m5gcnplmztc5tl5ngy0upqhns793";
+
+/** A pool the agent can be allowed to trade on: ADA (asset A) against a token. */
+export interface PoolInfo {
+  /** e.g. "ADA/MIN" */
+  pair: string;
+  /** The token's ticker. */
+  ticker: string;
+  /** The token's unit (policy id + hex name). */
+  tokenUnit: string;
+  /** Decimals of the token, for display. */
+  decimals: number;
+  lpPolicy: string;
+  lpName: string;
+}
+
+/** Deep, active ADA pools on preprod (checked 10 Dec 2026). */
+export const PREPROD_POOLS: PoolInfo[] = [
+  {
+    pair: "ADA/MIN",
+    ticker: "MIN",
+    tokenUnit: "e16c2dc8ae937e8d3790c7fd7168d7b994621ba14ca11415f39fed72" + "4d494e",
+    decimals: 6,
+    lpPolicy: MINSWAP_V2_PREPROD.lpPolicy,
+    lpName: "6c3ea488e6ff940bb6fb1b18fd605b5931d9fefde6440117015ba484cf321200",
+  },
+  {
+    pair: "ADA/tUSDM",
+    ticker: "tUSDM",
+    tokenUnit: "11c93226aabf1e9157620857d9ac013ba111680bd837f62a7ca90214" + "0014df10745553444d",
+    decimals: 6,
+    lpPolicy: MINSWAP_V2_PREPROD.lpPolicy,
+    lpName: "9e31ea789e7067d3ea0b557c6b088a896d21e4d88054d7c191d8cd06a8ea8398",
+  },
+];
+
+/** A pool's live state, from its datum. */
+export interface PoolState {
+  reserveA: bigint;
+  reserveB: bigint;
+  /** Trading fee numerators out of 10,000, by the side sold. */
+  feeANum: bigint;
+  feeBNum: bigint;
+  utxo: UTxO;
+}
+
+/** The NFT every Minswap V2 pool UTxO holds ("MSP"). */
+const POOL_NFT_NAME = "4d5350";
+
+/** Read a Minswap V2 pool by its LP token: the UTxO at the pool address holding the pool NFT and that LP token. */
+export async function readPool(fetcher: IFetcher, pool: Pick<PoolInfo, "lpPolicy" | "lpName">): Promise<PoolState> {
+  const lpUnit = pool.lpPolicy + pool.lpName;
+  const isPool = (u: UTxO) =>
+    u.output.address === MINSWAP_V2_PREPROD_POOL_ADDRESS &&
+    Boolean(u.output.plutusData) &&
+    u.output.amount.some((a) => a.unit === pool.lpPolicy + POOL_NFT_NAME) &&
+    u.output.amount.some((a) => a.unit === lpUnit);
+  // More than one UTxO may carry the marks (a stray copy with dust in it); the
+  // live pool is the deepest.
+  const lovelace = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? 0);
+  const deepest = (us: UTxO[]) => us.filter(isPool).sort((a, b) => (lovelace(b) > lovelace(a) ? 1 : -1))[0];
+  let utxo = deepest(await fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD_POOL_ADDRESS, lpUnit).catch(() => [] as UTxO[]));
+  if (!utxo) utxo = deepest(await fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD_POOL_ADDRESS));
+  if (!utxo?.output.plutusData) throw new Error("Pool not found");
+  const d = deserializeDatum<{ fields: { int?: number | bigint }[] }>(utxo.output.plutusData);
+  const int = (i: number) => BigInt(d.fields[i].int!);
+  return { reserveA: int(4), reserveB: int(5), feeANum: int(6), feeBNum: int(7), utxo };
+}
+
+/** What `amountIn` buys on `pool` in the given direction, and the price it gets. */
+export function quote(pool: PoolState, aToB: boolean, amountIn: bigint) {
+  const [rIn, rOut, fee] = aToB
+    ? [pool.reserveA, pool.reserveB, pool.feeANum]
+    : [pool.reserveB, pool.reserveA, pool.feeBNum];
+  const out = quoteExactIn(rIn, rOut, amountIn, fee, 10_000n);
+  return { amountOut: out, spotOut: (amountIn * rOut) / rIn };
 }

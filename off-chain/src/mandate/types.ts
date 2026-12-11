@@ -49,3 +49,49 @@ export interface AccountKeys {
   /** Another owner UTxO the create transaction spends to mint the wallet NFT. */
   walletSeed: TxInput;
 }
+
+/** `MandateRules` as JSON (amounts as decimal strings), for storage and the wire. */
+export type RulesJson = Omit<MandateRules, "dailyBudgetLovelace" | "maxTxFeeLovelace" | "maxBatcherFee" | "pools"> & {
+  dailyBudgetLovelace: string;
+  maxTxFeeLovelace: string;
+  maxBatcherFee: string;
+  pools: (Omit<PoolRule, "maxIn" | "minOutNum" | "minOutDen"> & { maxIn: string; minOutNum: string; minOutDen: string })[];
+};
+
+export function rulesToJson(r: MandateRules): RulesJson {
+  return {
+    ...r,
+    dailyBudgetLovelace: r.dailyBudgetLovelace.toString(),
+    maxTxFeeLovelace: r.maxTxFeeLovelace.toString(),
+    maxBatcherFee: r.maxBatcherFee.toString(),
+    pools: r.pools.map((p) => ({
+      ...p,
+      maxIn: p.maxIn.toString(),
+      minOutNum: p.minOutNum.toString(),
+      minOutDen: p.minOutDen.toString(),
+    })),
+  };
+}
+
+export function rulesFromJson(j: RulesJson): MandateRules {
+  return {
+    ...j,
+    dailyBudgetLovelace: BigInt(j.dailyBudgetLovelace),
+    maxTxFeeLovelace: BigInt(j.maxTxFeeLovelace),
+    maxBatcherFee: BigInt(j.maxBatcherFee),
+    pools: j.pools.map((p) => ({
+      ...p,
+      maxIn: BigInt(p.maxIn),
+      minOutNum: BigInt(p.minOutNum),
+      minOutDen: BigInt(p.minOutDen),
+    })),
+  };
+}
+
+/** Everything needed to rebuild an account's scripts: keep it to exit without any server. */
+export interface AccountDefinition {
+  version: 1;
+  network: "preprod" | "preview" | "mainnet";
+  keys: AccountKeys;
+  rules: RulesJson;
+}

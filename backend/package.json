@@ -1,0 +1,27 @@
+{
+  "name": "mandate-backend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mandate backend: owner sign-in, the agent's key, the agent loop (any OpenAI-compatible LLM) and its tools",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx src/main.ts",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@hono/node-server": "1.14.4",
+    "@meshsdk/core": "2.0.1",
+    "dotenv": "^16.4.0",
+    "hono": "4.7.10",
+    "mandate-off-chain": "file:../off-chain",
+    "openai": "4.104.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^2.0.0"
+  }
+}

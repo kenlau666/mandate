@@ -1,0 +1,14 @@
+# MCP component: a stdio MCP server that gives an MCP client (Claude Code,
+# Codex…) one Mandate account's agent tools, through the backend's HTTP API.
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+build: _install
+    @npm run --silent build
+
+test: _install
+    @npm run --silent test
+
+clean:
+    @rm -rf node_modules dist

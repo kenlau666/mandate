@@ -1,0 +1,28 @@
+{
+  "name": "mandate-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mandate web app: write a mandate in plain words, sign it, watch the agent, revoke or exit",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@meshsdk/core": "2.0.1",
+    "mandate-off-chain": "file:../off-chain",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.4",
+    "typescript": "^5.0.0",
+    "vite": "5.4.11",
+    "vite-plugin-node-polyfills": "0.22.0",
+    "vitest": "^2.0.0"
+  }
+}

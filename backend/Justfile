@@ -1,0 +1,22 @@
+# Backend component (Node): owner sign-in, agent keys, the agent loop and its
+# tools. Talks to the chain through the off-chain library and the root .env;
+# to the LLM through LLM_BASE_URL (any OpenAI-compatible endpoint).
+
+# Install when needed; then copy in the off-chain library's latest build
+# (it is installed as a copy, so there is one @meshsdk/core).
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @if [ -d ../off-chain/dist ]; then rm -rf node_modules/mandate-off-chain/dist && cp -R ../off-chain/dist node_modules/mandate-off-chain/dist; fi
+
+build: _install
+    @npm run --silent build
+
+test: _install
+    @npm run --silent test
+
+# Serve the API on http://127.0.0.1:8787 (PORT to change).
+dev: _install
+    npm run start
+
+clean:
+    @rm -rf node_modules dist

@@ -22,13 +22,12 @@ import { TITLES, hasBundledBlueprint, validatorCode } from "./blueprint.js";
 import { deriveAccount } from "./mandate/account.js";
 import { readAccount } from "./mandate/chain.js";
 import { buildAgentSpend, pickCollateral } from "./mandate/build.js";
+import { planSetup } from "./mandate/setup.js";
 import { errorText, explainFailure } from "./mandate/errors.js";
 import { orderLovelace, swapExactInDatum } from "./mandate/minswap.js";
 import {
   type Payout,
   closeParts,
-  createParts,
-  publishRefsParts,
   reclaimRefsParts,
   revokeParts,
   sweepParts,
@@ -101,11 +100,11 @@ async function confirmed(provider: YaciProvider, txHash: string) {
     const attacker = await newWallet(provider);
     for (const ada of ["10", "20", "10000"]) await provider.addressTopup(owner.address, ada);
     const ownerUtxos = await utxosAt(provider, owner.address, 3);
-    const small = ownerUtxos.filter((u) => BigInt(u.output.amount[0].quantity) <= 20n * ADA);
+    // The setup planner takes the two smallest ADA-only UTxOs as seeds.
+    const quantity = (u: UTxO) => BigInt(u.output.amount[0].quantity);
+    const small = ownerUtxos.filter((u) => quantity(u) <= 20n * ADA).sort((a, b) => (quantity(a) < quantity(b) ? -1 : 1));
     const [settingsSeed, walletSeed] = small;
     // `canSelect` is given Mesh's flat `Utxo` ({ txHash, outputIndex, ... }).
-    const isSeed = (u: { txHash: string; outputIndex: number }) =>
-      small.some((s) => s.input.txHash === u.txHash && s.input.outputIndex === u.outputIndex);
 
     // The stand-in order address: refs(owner).
     const standIn = {
@@ -191,24 +190,26 @@ async function confirmed(provider: YaciProvider, txHash: string) {
       throw new Error("expected the agent's transaction to be rejected");
     };
 
-    // 1. Publish the scripts, keeping the seeds for the create transaction.
-    await run(publishRefsParts(account, 0), owner.wallet, { canSelect: (u) => !isSeed(u) });
-    await run(publishRefsParts(account, 1), owner.wallet, { canSelect: (u) => !isSeed(u) });
-
-    // 2. Create the account with 300 ADA; the agent gets 5 ADA for fees.
-    const refs = (await readAccount(provider, account)).refs;
-    expect(refs.size).toBe(6);
-    await run(
-      createParts({
-        account,
-        settingsSeed,
-        walletSeed,
-        refs,
-        fund: new Map([["lovelace", 300n * ADA]]),
-        agentAddress: agent.address,
-      }),
-      owner.wallet,
-    );
+    // 1-2. Set up in one chained batch: publish the scripts (twice), then
+    // create the account with 300 ADA; the agent gets 5 ADA for fees.
+    const plan = await planSetup({
+      builder,
+      payer: owner.wallet,
+      ownerAddress: owner.address,
+      ownerUtxos,
+      agentPkh: agent.pkh,
+      agentAddress: agent.address,
+      rules,
+      fund: new Map([["lovelace", 300n * ADA]]),
+      network: "preprod",
+      networkId: 0,
+    });
+    expect(plan.steps.map((x) => x.label)).toEqual(["publish-1", "publish-2", "create"]);
+    expect(plan.account.wallet.hash).toBe(account.wallet.hash);
+    for (const step of plan.steps) await step.built.sign();
+    for (const step of plan.steps) await step.built.submit();
+    await confirmed(provider, plan.steps[2].built.txHash);
+    expect((await readAccount(provider, account)).refs.size).toBe(6);
     await utxosAt(provider, agent.address, 1);
     let s = await state();
     expect(s.wallet.spenders.length).toBe(4);

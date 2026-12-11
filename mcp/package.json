@@ -1,0 +1,21 @@
+{
+  "name": "mandate-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MCP server for a Mandate account: lets Claude Code, Codex or any MCP client use the account's agent tools, inside its on-chain rules",
+  "type": "module",
+  "bin": { "mandate-mcp": "dist/index.js" },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^2.0.0"
+  }
+}

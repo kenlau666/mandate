@@ -1,0 +1,21 @@
+# Web component (React + Vite): the owner's app. Builds the owner's
+# transactions in the browser; talks to the backend at /api (proxied in dev).
+
+# Install when needed; then copy in the off-chain library's latest build.
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @if [ -d ../off-chain/dist ]; then rm -rf node_modules/mandate-off-chain/dist && cp -R ../off-chain/dist node_modules/mandate-off-chain/dist; fi
+
+build: _install
+    @npm run --silent build 2>&1 | grep -v 'annotation that Rollup\|A comment\|^$\|^"//\|^in "node_modules' || true
+    @test -f dist/index.html
+
+test: _install
+    @npm run --silent test
+
+# Serve the app on http://localhost:5173 (needs the backend running).
+dev: _install
+    npm run dev
+
+clean:
+    @rm -rf node_modules dist
