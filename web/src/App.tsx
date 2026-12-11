@@ -28,7 +28,10 @@ function useRoute() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const [path, query = ""] = hash.slice(1).split("?");
-  return { parts: path.split("/").filter(Boolean), query: new URLSearchParams(query), go: (h: string) => (location.hash = h) };
+  const parts = path.split("/").filter(Boolean);
+  // Old links to the smart-wallet pages used "#/v1/…".
+  if (parts[0] === "v1") parts[0] = "wallet";
+  return { parts, query: new URLSearchParams(query), go: (h: string) => (location.hash = h) };
 }
 
 export function App() {
@@ -86,18 +89,18 @@ export function App() {
 
   // Garage and title screens get the calm loop; the duel page picks its own.
   useEffect(() => {
-    if (parts[0] !== "duel") music(parts[0] === "v1" || parts[0] === "rescue" ? null : "menu");
+    if (parts[0] !== "duel") music(parts[0] === "wallet" || parts[0] === "rescue" ? null : "menu");
   }, [parts[0]]);
 
   const down = status === "down";
   const mode = status && status !== "down" ? status.arena?.mode ?? "off" : "off";
   const llmReady = status !== null && status !== "down" && status.llm.ready;
-  const v1Wallet: Connected | null = player?.browser ? { wallet: player.browser, address: player.address, name: player.name } : null;
+  const walletConn: Connected | null = player?.browser ? { wallet: player.browser, address: player.address, name: player.name } : null;
   const signedIn = Boolean(me && player && me.pkh === player.pkh);
 
   let body;
   if (down || parts[0] === "rescue") {
-    body = <Rescue wallet={v1Wallet} onBack={down ? undefined : () => go("#/")} />;
+    body = <Rescue wallet={walletConn} onBack={down ? undefined : () => go("#/")} />;
   } else if (parts[0] === "duel" && parts[1]) {
     body = <DuelPage id={parts[1]} player={player} me={signedIn ? me : null} mode={mode} go={go} />;
   } else if (!signedIn) {
@@ -107,21 +110,21 @@ export function App() {
     body = <NewAgent llmReady={llmReady} onSaved={(a) => go(then ? `#/duel/${then}` : `#/fight/${a.id}`)} onCancel={() => go(then ? `#/duel/${then}` : "#/")} />;
   } else if (parts[0] === "fight" && parts[1]) {
     body = <Fight agentId={parts[1]} player={player!} mode={mode} onOpened={(id) => go(`#/duel/${id}`)} onBack={() => go("#/")} />;
-  } else if (parts[0] === "v1") {
+  } else if (parts[0] === "wallet") {
     body =
-      parts[1] === "new" && v1Wallet ? (
-        <NewBot wallet={v1Wallet} llmReady={llmReady} onCreated={(id) => go(`#/v1/account/${id}`)} onCancel={() => go("#/v1")} />
+      parts[1] === "new" && walletConn ? (
+        <NewBot wallet={walletConn} llmReady={llmReady} onCreated={(id) => go(`#/wallet/account/${id}`)} onCancel={() => go("#/wallet")} />
       ) : parts[1] === "account" && parts[2] ? (
-        <AccountView id={parts[2]} wallet={v1Wallet} llmReady={llmReady} onBack={() => go("#/v1")} />
+        <AccountView id={parts[2]} wallet={walletConn} llmReady={llmReady} onBack={() => go("#/wallet")} />
       ) : (
-        <V1Home wallet={v1Wallet} go={go} />
+        <WalletHome wallet={walletConn} go={go} />
       );
   } else {
     body = <Home go={go} />;
   }
 
   return (
-    <div className={`page ${parts[0] === "v1" || parts[0] === "rescue" || down ? "classic" : ""}`}>
+    <div className={`page ${parts[0] === "wallet" || parts[0] === "rescue" || down ? "classic" : ""}`}>
       <Backdrop />
       <header className="top">
         <button className="brand" onClick={() => go("#/")}>
@@ -169,15 +172,15 @@ export function App() {
       {error && <div className="banner error">{error}</div>}
       {down && (
         <div className="banner">
-          The Bot Brawl server is not reachable. Your v1 bots live on-chain, and this page can still revoke the agent or exit with everything, talking to the chain directly.
+          The Bot Brawl server is not reachable. Your smart-wallet bots live on-chain, and this page can still revoke the agent or exit with everything, talking to the chain directly.
         </div>
       )}
 
       <main>{body}</main>
       {parts[0] === "duel" && <SoundGate />}
       <footer>
-        Cardano preprod · Minswap V2 · <button className="link" onClick={() => go("#/v1")}>v1 smart-wallet bots</button> ·{" "}
-        <button className="link" onClick={() => go("#/rescue")}>exit a v1 bot without the server</button>
+        Cardano preprod · Minswap V2 · <button className="link" onClick={() => go("#/wallet")}>smart-wallet bots</button> ·{" "}
+        <button className="link" onClick={() => go("#/rescue")}>exit a smart-wallet bot without the server</button>
       </footer>
     </div>
   );
@@ -396,8 +399,8 @@ function Home({ go }: { go: (h: string) => void }) {
   );
 }
 
-/** The v1 pages: per-owner smart-wallet bots. */
-function V1Home({ wallet, go }: { wallet: Connected | null; go: (h: string) => void }) {
+/** The smart-wallet pages: per-owner bots, each in its own smart wallet. */
+function WalletHome({ wallet, go }: { wallet: Connected | null; go: (h: string) => void }) {
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof api.accounts>> | null>(null);
   useEffect(() => {
     api.accounts().then(setAccounts, () => setAccounts([]));
@@ -405,19 +408,19 @@ function V1Home({ wallet, go }: { wallet: Connected | null; go: (h: string) => v
   return (
     <section>
       <div className="row between">
-        <h2>v1: smart-wallet bots</h2>
-        <button className="btn primary" disabled={!wallet} onClick={() => go("#/v1/new")} title={wallet ? "" : "Connect a CIP-30 wallet first"}>
+        <h2>Smart-wallet bots</h2>
+        <button className="btn primary" disabled={!wallet} onClick={() => go("#/wallet/new")} title={wallet ? "" : "Connect a CIP-30 wallet first"}>
           Build a new bot
         </button>
       </div>
       {accounts === null ? (
         <p className="muted">Loading…</p>
       ) : accounts.length === 0 ? (
-        <div className="empty">No v1 bot.</div>
+        <div className="empty">No smart-wallet bot yet.</div>
       ) : (
         <div className="cards">
           {accounts.map((a) => (
-            <button key={a.id} className="card account-card" onClick={() => go(`#/v1/account/${a.id}`)}>
+            <button key={a.id} className="card account-card" onClick={() => go(`#/wallet/account/${a.id}`)}>
               <div className="row between">
                 <b>{a.name}</b>
                 <span className={`badge ${a.state}`}>{a.state}</span>

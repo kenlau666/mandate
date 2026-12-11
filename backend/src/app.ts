@@ -132,7 +132,7 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore, arenaS
     return json(c, { draft, issues, prices });
   });
 
-  /** A fresh agent key for a v1 account the owner is about to create. (Was POST /api/agents, now the arena's agents.) */
+  /** A fresh agent key for a smart-wallet account the owner is about to create. (Was POST /api/agents, now the arena's agents.) */
   app.post("/api/agent-keys", async (c) => {
     const me = owner(c);
     if (!me) return json(c, { error: "Sign in first" }, 401);

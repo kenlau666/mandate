@@ -10,7 +10,7 @@ export interface Player {
   name: string;
   address: string;
   pkh: string;
-  /** For the old v1 pages, which need the CIP-30 wallet itself. */
+  /** For the smart-wallet pages, which need the CIP-30 wallet itself. */
   browser?: BrowserWallet;
   signData(payloadHex: string): Promise<{ key: string; signature: string }>;
   /** Sign an open or join: a real tx in the wallet, a fake one by adding this key hash. */

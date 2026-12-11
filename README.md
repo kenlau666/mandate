@@ -202,14 +202,6 @@ The backend recipe builds the image with Cloud Build. It keeps the store and the
 
 `.env` (committed) holds `CARDANO_NETWORK=preprod`, plus the connection details a local devnet writes there while it runs. Secrets go in `.env.local` (gitignored); [`.env.example`](.env.example) lists them: `DEMETER_API_KEY` and `DEMETER_URL` (optional; Koios is the fallback), `LLM_*`, and `KEYSTORE_SECRET`. The backend uses Demeter when a key is set; the browser always reads the chain through Koios, so the owner's revoke and exit never depend on our keys.
 
-## Limits, honestly
-
-- This is a preprod demo, not audited. The agent keys sit encrypted on the backend's disk.
-- Bots trade on Minswap V2 only, with `SwapExactIn` orders. Arena bots buy and sell; a smart-wallet bot only buys with ADA.
-- An arena order still open when the grace ends isn't counted by the settle. Minswap refunds it to the bot's address after it expires, and the player claims it after the claim time.
-- The arena's end-to-end runs are on preprod (above); the devnet end-to-end tests cover the smart-wallet bot and the backend, and the arena has unit tests on-chain and off-chain.
-- The drafter can misread you. That is why every rule is shown, coloured by its origin, before you sign, and why the chain, not the model, enforces them.
-
 ## License
 
 Apache-2.0. The vendored ContractsLibrary validators are Apache-2.0, © Input Output Global; see [on-chain/validators/VENDORED.md](on-chain/validators/VENDORED.md).

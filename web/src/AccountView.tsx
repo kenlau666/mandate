@@ -193,7 +193,9 @@ function AgentPanel({ a, llmReady, disabled }: { a: AccountDetail; llmReady: boo
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<string>("");
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [chat]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [chat]);
 
   const send = async (text: string) => {
     setBusy(true);
