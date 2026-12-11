@@ -12,7 +12,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      "/api": { target: backend, changeOrigin: false },
+      // A remote backend (BRAWL_BACKEND_URL=https://…) routes by its own host name.
+      "/api": { target: backend, changeOrigin: backend.startsWith("https://") },
       // Only used when VITE_KOIOS_URL points here (see src/owner.ts).
       "/koios": {
         target: "https://preprod.koios.rest",
