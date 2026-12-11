@@ -23,6 +23,9 @@ export default defineConfig({
     },
   },
   preview: { port: 5173, proxy: { "/api": { target: backend } } },
-  build: { target: "es2022", chunkSizeWarningLimit: 8000 },
+  // strictRequires: some CommonJS dependencies (the CBOR library under Mesh)
+  // import each other in a cycle; this keeps Node's lazy require order, which
+  // the default hoisting breaks ("Class extends value undefined").
+  build: { target: "es2022", chunkSizeWarningLimit: 8000, commonjsOptions: { strictRequires: true, transformMixedEsModules: true } },
   optimizeDeps: { esbuildOptions: { target: "es2022" } },
 });

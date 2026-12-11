@@ -19,3 +19,13 @@ dev: _install
 
 clean:
     @rm -rf node_modules dist
+
+# Deploy to Vercel as a static site (built here, since it uses ../off-chain).
+# The page calls the backend at <api_url> directly.
+#   just -f web/Justfile deploy https://mandate-backend-….run.app
+deploy api_url: _install
+    rm -rf dist .vercel/output
+    VITE_API_URL="{{api_url}}" npm run --silent build 2>&1 | grep -E 'error|built in' || true
+    mkdir -p .vercel/output && cp -R dist .vercel/output/static
+    echo '{"version":3,"routes":[{"handle":"filesystem"},{"src":"/(.*)","dest":"/index.html"}]}' > .vercel/output/config.json
+    vercel deploy --prebuilt --prod --yes

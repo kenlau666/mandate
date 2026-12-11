@@ -12,6 +12,10 @@ Built for the Cardano DevX Hackathon on [cardano-init](https://github.com/input-
 
 ## Try it
 
+**Live on preprod:** https://mandate-chi-coral.vercel.app (connect a preprod wallet). The backend runs on Google Cloud Run at `https://mandate-backend-32937195016.us-central1.run.app`.
+
+Or run it yourself:
+
 ```bash
 cp .env.example .env.local   # optional: add a Demeter key and an LLM endpoint
 just frontend                # builds everything, then serves http://localhost:5173
@@ -107,6 +111,17 @@ Codex and other MCP clients take the same command and environment. The client ge
 | Pools the drafter offers | ADA/MIN, ADA/tUSDM |
 
 Every account deploys its own instances of the validators, so their addresses and policy IDs are per account. The demo account's are listed in [deployments/preprod.md](deployments/preprod.md).
+
+## Deploying
+
+Both halves deploy with one command each, and cost next to nothing at demo traffic:
+
+```bash
+just -f backend/Justfile deploy https://<your-web-origin>   # Cloud Run, scaled to zero, one instance at most
+just -f web/Justfile deploy https://<backend-url>           # Vercel, as a static site
+```
+
+The backend recipe builds the image with Cloud Build. It keeps the store and the encrypted agent keys on a Cloud Storage bucket mounted at `/data`, and passes the secrets from `.env.local` as environment variables. `KEYSTORE_SECRET` must stay the same across deploys. The web app calls the backend directly, with a session token rather than a cookie, and polls for activity, so an open tab never keeps the backend billing.
 
 ## Configuration
 

@@ -20,3 +20,41 @@ dev: _install
 
 clean:
     @rm -rf node_modules dist
+
+# Deploy to Google Cloud Run, scaled to zero, one instance at most, with the
+# store on a Cloud Storage bucket mounted at /data. Needs gcloud logged in
+# with a project set. Secrets come from ../.env.local (never from the image).
+#   just -f backend/Justfile deploy <web-origin>   e.g. https://mandate.vercel.app
+deploy web_origin region="us-central1" service="mandate-backend":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    project="$(gcloud config get-value project 2>/dev/null)"
+    [ -n "$project" ] || { echo "Set a project: gcloud config set project <id>"; exit 1; }
+    bucket="${project}-mandate-data"
+    just -f ../off-chain/Justfile build
+    stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
+    mkdir -p "$stage/off-chain" "$stage/backend"
+    cp Dockerfile "$stage/"
+    cp ../off-chain/package.json "$stage/off-chain/" && cp -R ../off-chain/dist "$stage/off-chain/dist"
+    cp package.json package-lock.json .npmrc tsconfig.json "$stage/backend/" && cp -R src "$stage/backend/src"
+    rm -f "$stage"/backend/src/*.test.ts
+    gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com --quiet
+    gcloud storage buckets describe "gs://$bucket" >/dev/null 2>&1 || gcloud storage buckets create "gs://$bucket" --location="{{region}}" --uniform-bucket-level-access
+    # Secrets: read from ../.env.local into a temporary env file for the service.
+    envfile="$stage/env.yaml"
+    node -e '
+      const fs = require("fs"); const out = {};
+      for (const line of fs.readFileSync("../.env.local", "utf8").split("\n")) {
+        const m = line.match(/^(DEMETER_API_KEY|DEMETER_URL|LLM_BASE_URL|LLM_API_KEY|LLM_MODEL|KEYSTORE_SECRET)=(.*)$/);
+        if (m && m[2]) out[m[1]] = m[2];
+      }
+      out.CARDANO_NETWORK = "preprod"; out.WEB_ORIGIN = process.argv[1];
+      if (!out.KEYSTORE_SECRET) { console.error("Set KEYSTORE_SECRET in .env.local first (it must stay the same across deploys)."); process.exit(1); }
+      fs.writeFileSync(process.argv[2], Object.entries(out).map(([k, v]) => k + ": " + JSON.stringify(v)).join("\n") + "\n");
+    ' "{{web_origin}}" "$envfile"
+    gcloud run deploy "{{service}}" --source "$stage" --region "{{region}}" --quiet \
+      --allow-unauthenticated --execution-environment gen2 \
+      --min-instances 0 --max-instances 1 --concurrency 40 --cpu 1 --memory 1Gi --timeout 600 \
+      --env-vars-file "$envfile" \
+      --add-volume name=data,type=cloud-storage,bucket="$bucket" --add-volume-mount volume=data,mount-path=/data
+    gcloud run services describe "{{service}}" --region "{{region}}" --format='value(status.url)'

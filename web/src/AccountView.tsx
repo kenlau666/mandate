@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PREPROD_POOLS } from "mandate-off-chain";
 
-import { type AccountDetail, type ActionResult, type FeedEvent, api } from "./api";
+import { API_BASE, type AccountDetail, type ActionResult, type FeedEvent, api } from "./api";
 import { ada, ago, errorMessage, maxPrice, short, when } from "./format";
 import { type Connected, exit, explorerAddr, explorerTx, restore, revoke, saveAccount } from "./owner";
 
@@ -28,19 +28,14 @@ export function AccountView(p: { id: string; wallet: Connected | null; llmReady:
     }
   }, [p.id]);
 
+  // Poll rather than hold a stream open: a scale-to-zero backend bills only
+  // while a request runs. Faster while the tab is visible.
   useEffect(() => {
     void load();
-    const es = new EventSource(`/api/accounts/${p.id}/events`);
-    es.addEventListener("feed", (m) => {
-      const e = JSON.parse((m as MessageEvent).data) as FeedEvent;
-      setEvents((xs) => [...xs.filter((x) => x.id !== e.id), e]);
-      if (e.kind === "tx") setTimeout(load, 1500);
-    });
-    const t = setInterval(load, 30_000);
-    return () => {
-      es.close();
-      clearInterval(t);
-    };
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 6000);
+    return () => clearInterval(t);
   }, [p.id, load]);
 
   const owner = async (label: string, fn: () => Promise<string | string[]>) => {
@@ -357,8 +352,9 @@ function McpCard({ id }: { id: string }) {
   useEffect(() => {
     api.status().then((s) => s.repoDir && setRepo(s.repoDir), () => undefined);
   }, []);
-  const origin = typeof location !== "undefined" ? location.origin : "http://localhost:5173";
+  const origin = API_BASE || (typeof location !== "undefined" ? location.origin : "http://localhost:5173");
   const cmd = `claude mcp add mandate -e MANDATE_URL=${origin} -e MANDATE_TOKEN=${token || "<token>"} -- node ${repo}/mcp/dist/index.js`;
+  // (repo is this checkout's path when the backend runs locally; else "<repo>", a clone of the repository.)
   return (
     <div className="card">
       <h3>Use your own agent (MCP)</h3>

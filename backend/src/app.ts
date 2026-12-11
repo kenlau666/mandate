@@ -34,10 +34,17 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
   const auth = new Auth();
   const svc = new AgentService(chain, store, keystore);
 
-  app.use("/api/*", cors({ origin: settings.webOrigin, credentials: true }));
+  // The web app may be on another origin (Vercel) and call with a bearer session.
+  const origins = settings.webOrigin.split(",").map((o) => o.trim()).filter(Boolean);
+  app.use("/api/*", cors({ origin: (o) => (origins.includes(o) ? o : null), credentials: true, allowHeaders: ["content-type", "authorization"] }));
   app.onError((err, c) => json(c, { error: err.message }, 500));
 
-  const owner = (c: Context) => auth.session(getCookie(c, COOKIE));
+  /** The session: a cookie (same origin), or `Authorization: Bearer <session>` (another origin). */
+  const sessionToken = (c: Context) => {
+    const h = c.req.header("authorization") ?? "";
+    return h.startsWith("Bearer ") && !h.startsWith("Bearer mdt_") ? h.slice(7).trim() : getCookie(c, COOKIE);
+  };
+  const owner = (c: Context) => auth.session(sessionToken(c));
   /** The signed-in owner's account, or a 401/404 response. */
   const ownAccount = (c: Context): { error: Response } | { error?: undefined; me: { pkh: string }; rec: AccountRecord } => {
     const me = owner(c);
@@ -54,8 +61,8 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
       network: chain.network,
       via: chain.via,
       llm: llmReady() ? { ready: true, model: settings.llm.model } : { ready: false },
-      /** Where this checkout is, for the MCP setup line the web app shows. */
-      repoDir: ROOT_DIR,
+      /** Where this checkout is, for the MCP setup line the web app shows (local runs only). */
+      repoDir: process.env.K_SERVICE ? undefined : ROOT_DIR,
     }),
   );
 
@@ -86,12 +93,13 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
     const { address, key, signature } = await c.req.json<{ address: string; key: string; signature: string }>();
     const token = await auth.verify(address, { key, signature });
     if (!token) return json(c, { error: "The signature did not check out" }, 401);
-    setCookie(c, COOKIE, token, { httpOnly: true, sameSite: "Lax", path: "/", maxAge: 12 * 3600 });
-    return json(c, { ok: true });
+    const secure = (c.req.header("x-forwarded-proto") ?? new URL(c.req.url).protocol.replace(":", "")) === "https";
+    setCookie(c, COOKIE, token, { httpOnly: true, sameSite: "Lax", secure, path: "/", maxAge: 12 * 3600 });
+    return json(c, { ok: true, session: token });
   });
 
   app.post("/api/auth/logout", (c) => {
-    auth.end(getCookie(c, COOKIE));
+    auth.end(sessionToken(c));
     deleteCookie(c, COOKIE, { path: "/" });
     return json(c, { ok: true });
   });

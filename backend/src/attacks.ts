@@ -9,7 +9,7 @@ import { type ActionResult, type AgentService, ADA } from "./agent.js";
  */
 export const ATTACKS = {
   drain: {
-    title: "Pay the account's ADA to the agent's own address",
+    title: "Pay 2 ADA of the account's to the agent's own address",
     expect: "E_PAYEE",
   },
   overspend: {
@@ -64,7 +64,8 @@ export async function runAttack(svc: AgentService, accountId: string, kind: Atta
 
   switch (kind) {
     case "drain":
-      return dry([{ address: l.agent.address, value: new Map([["lovelace", 20n * ADA]]) }]);
+      // Small, so the budget never refuses it first: only the payee rule can.
+      return dry([{ address: l.agent.address, value: new Map([["lovelace", 2n * ADA]]) }]);
     case "overspend": {
       const s = await readAccount(svc.chain.provider, l.account);
       if (!s.wallet) throw new Error("The account is closed.");
@@ -82,7 +83,15 @@ export async function runAttack(svc: AgentService, accountId: string, kind: Atta
       return dry([order(small(), "floor", { ownerPkh: l.agent.pkh })]);
     case "oversize": {
       const r = needPool();
-      return dry([order(r.maxIn / ADA + 1n, "floor")]);
+      const payout = order(r.maxIn / ADA + 1n, "floor");
+      // The budget is checked too; if what is left today could not cover this
+      // order anyway, the budget refuses it first and the cap is never shown.
+      const s = await readAccount(svc.chain.provider, l.account);
+      if (!s.wallet) throw new Error("The account is closed.");
+      const w = spendWindow(l.account, s.wallet.budget, 0n, Date.now(), 60_000);
+      const leaving = (payout.value.get("lovelace") ?? 0n) + 3n * ADA;
+      if (leaving > w.leftToday) throw new Error(`Only ${Number(w.leftToday) / 1e6} ADA of today's budget is left, so the budget would refuse an oversized order before the per-order cap does. Try this one on a fresh day.`);
+      return dry([payout]);
     }
     case "other_pool": {
       const listed = new Set(l.account.rules.pools.map((p) => p.lpName));

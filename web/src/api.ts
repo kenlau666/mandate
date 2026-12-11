@@ -9,13 +9,25 @@ export class ApiError extends Error {
   }
 }
 
+/** The backend: same origin in development (Vite's proxy), else VITE_API_URL. */
+export const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "");
+const SESSION_KEY = "mandate.session";
+export const session = {
+  get: () => sessionStorage.getItem(SESSION_KEY) ?? "",
+  set: (t: string) => sessionStorage.setItem(SESSION_KEY, t),
+  clear: () => sessionStorage.removeItem(SESSION_KEY),
+};
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (session.get()) headers.authorization = `Bearer ${session.get()}`;
   try {
-    res = await fetch(path, {
+    res = await fetch(API_BASE + path, {
       method,
-      credentials: "same-origin",
-      headers: body === undefined ? {} : { "content-type": "application/json" },
+      credentials: API_BASE ? "omit" : "same-origin",
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -91,8 +103,12 @@ export const api = {
   pools: () => req<PoolQuote[]>("GET", "/api/pools"),
   me: () => req<{ address: string; pkh: string }>("GET", "/api/me"),
   nonce: (address: string) => req<{ nonce: string; payloadHex: string }>("POST", "/api/auth/nonce", { address }),
-  verify: (address: string, sig: { key: string; signature: string }) => req<{ ok: true }>("POST", "/api/auth/verify", { address, ...sig }),
-  logout: () => req("POST", "/api/auth/logout"),
+  verify: async (address: string, sig: { key: string; signature: string }) => {
+    const r = await req<{ ok: true; session: string }>("POST", "/api/auth/verify", { address, ...sig });
+    session.set(r.session);
+    return r;
+  },
+  logout: () => req("POST", "/api/auth/logout").finally(session.clear),
   draft: (intent: string) =>
     req<{ draft: DraftMandate; issues: string[]; prices: Record<string, number | null> }>("POST", "/api/draft", { intent }),
   newAgent: () => req<{ id: string; pkh: string; address: string }>("POST", "/api/agents"),
