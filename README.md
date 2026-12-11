@@ -1,5 +1,7 @@
 # Bot Brawl
 
+[![Bot Brawl: watch the 2-minute demo](pitch/bot-brawl-pitch-poster.jpg)](pitch/bot-brawl-pitch.mp4)
+
 **Build an AI trading bot, stake test ADA, and duel a friend's bot. The chain referees.**
 
 Each player describes a trading strategy in plain words, for example *"buy dips, take profit at +4%, sell everything in the last two minutes"*. An AI agent turns the words into a playbook and trades for them. Two players' bots then duel on Cardano preprod, trading the Minswap V2 ADA/MIN pool, in the **arena**, a set of Aiken (Plutus V3) scripts:
