@@ -1,0 +1,42 @@
+# LLM component — Qwen3-8B on vLLM (OpenAI-compatible API), hosted on Modal
+# Part of mandate. See README.md.
+#
+# LLM_BASE_URL / LLM_API_KEY / LLM_MODEL come from the environment, falling
+# back to llm/.env.local (gitignored; written when the Modal secret is created,
+# see README.md). Real environment variables win.
+
+set dotenv-path := ".env.local"
+
+# `modal` from PATH if installed, otherwise run it through uvx.
+modal := `command -v modal >/dev/null 2>&1 && echo modal || echo "uvx modal"`
+py := "uv run --quiet --no-project --python 3.12"
+
+default:
+    @just --list
+
+# Syntax + import check of the Modal app and the smoke client. No GPU, no
+# Modal login, no network calls to Modal.
+build:
+    @python3 -m py_compile serve.py smoke.py
+    @{{py}} --with modal python -c "import serve; print('serve.py imports OK; vllm:', ' '.join(serve.vllm_command()[:3]), '...')"
+
+# Smoke-test the configured endpoint; skips cleanly when LLM_BASE_URL is unset.
+test:
+    @{{py}} --with openai python smoke.py
+
+# Deploy the self-hosted Qwen3-8B vLLM app (option B in README; needs a card on
+# the Modal account). Prints the URL; append /v1 for LLM_BASE_URL.
+deploy:
+    {{modal}} deploy serve.py
+
+# Plain chat + tool call + JSON-schema request against LLM_BASE_URL (required here).
+smoke:
+    @if [ -z "${LLM_BASE_URL:-}" ]; then echo "LLM_BASE_URL is not set (export it or put it in off-chain/.env.local)"; exit 1; fi
+    @{{py}} --with openai python smoke.py
+
+# Tail the deployed app's logs (vLLM startup, requests).
+logs:
+    {{modal}} app logs {{"mandate-llm"}}
+
+clean:
+    rm -rf __pycache__

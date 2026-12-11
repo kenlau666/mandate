@@ -12,7 +12,7 @@ Built for the Cardano DevX Hackathon on [cardano-init](https://github.com/input-
 
 ## Try it
 
-**Live on preprod:** https://mandate-chi-coral.vercel.app (connect a preprod wallet). The backend runs on Google Cloud Run at `https://mandate-backend-32937195016.us-central1.run.app`.
+**Live on preprod:** https://mandate-chi-coral.vercel.app (connect a preprod wallet). The backend runs on Google Cloud Run.
 
 Or run it yourself:
 
