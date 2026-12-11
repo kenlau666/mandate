@@ -6,23 +6,37 @@ import { checkSignature, deserializeAddress } from "@meshsdk/core";
  * Owner sign-in: the wallet signs a one-time message (CIP-30 signData) and
  * the signature is checked against the address. Sessions live in memory.
  */
+const MAX_NONCES = 5;
+
 export class Auth {
-  private nonces = new Map<string, { nonce: string; expires: number }>();
+  /** Per address, the last few unexpired nonces: a page may ask twice (React dev mode mounts twice) and sign either. */
+  private nonces = new Map<string, { nonce: string; expires: number }[]>();
   private sessions = new Map<string, { address: string; pkh: string; expires: number }>();
 
   nonce(address: string): string {
     const nonce = `Sign in to Bot Brawl.\nAddress: ${address}\nNonce: ${randomBytes(16).toString("hex")}`;
-    this.nonces.set(address, { nonce, expires: Date.now() + 5 * 60_000 });
+    const now = Date.now();
+    const live = (this.nonces.get(address) ?? []).filter((n) => n.expires > now).slice(-(MAX_NONCES - 1));
+    this.nonces.set(address, [...live, { nonce, expires: now + 5 * 60_000 }]);
     return nonce;
   }
 
   async verify(address: string, signature: { key: string; signature: string }): Promise<string | undefined> {
-    const n = this.nonces.get(address);
-    this.nonces.delete(address);
-    if (!n || n.expires < Date.now()) return undefined;
-    const hex = Buffer.from(n.nonce, "utf8").toString("hex");
-    const ok = await checkSignature(hex, signature, address).catch(() => false);
-    if (!ok) return undefined;
+    const now = Date.now();
+    const live = (this.nonces.get(address) ?? []).filter((n) => n.expires > now);
+    let used: (typeof live)[number] | undefined;
+    for (const n of live) {
+      const hex = Buffer.from(n.nonce, "utf8").toString("hex");
+      if (await checkSignature(hex, signature, address).catch(() => false)) {
+        used = n;
+        break;
+      }
+    }
+    if (!used) return undefined;
+    // Each nonce signs in once.
+    const rest = live.filter((n) => n !== used);
+    if (rest.length) this.nonces.set(address, rest);
+    else this.nonces.delete(address);
     const token = randomBytes(24).toString("hex");
     this.sessions.set(token, {
       address,

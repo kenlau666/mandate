@@ -13,7 +13,7 @@ import type { Chain } from "./config.js";
 import { settings } from "./config.js";
 import { Keystore } from "./keystore.js";
 import { type MoveContext, fallbackMove } from "./playbook.js";
-import { Runner, loadHouse } from "./runner.js";
+import { Runner, errText, loadHouse, nodeRefusal } from "./runner.js";
 import { Store } from "./store.js";
 
 const ADA = 1_000_000n;
@@ -244,4 +244,52 @@ describe("a whole duel through the API and the runner (fake arena, fast clock)",
     // The buy and the cancel each cost a network fee; the order's whole value came back.
     expect(BigInt(duel.duel.result.finalA)).toBe(25n * ADA - TRADE_FEE - TX_FEE);
   }, 60_000);
+
+  it("waits for the chain tip to pass the grace before settling, so the node takes it the first time", async () => {
+    const { app, arena, alice, bob, tick, now } = await rig([3000, 5000], async () => ({ action: "hold", pct: 0, reason: "Waiting.", by: "rules" }));
+    // The node's tip trails the wall clock by 30 s.
+    arena.tipTime = async () => now() - 30_000;
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(2000);
+    const live = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    const opens = live.snapshot.bell + live.snapshot.rules.graceMs;
+    await tick(opens - now() + 20_000); // the wall clock is past the grace, the tip is not
+    let duel = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    expect(duel.duel.state).toBe("frozen");
+    await tick(20_000);
+    duel = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    expect(["settling", "settled"]).toContain(duel.duel.state);
+    expect(duel.events.filter((e: any) => e.kind === "error")).toEqual([]);
+  }, 60_000);
+
+  it("signs in with either of two nonces asked for at once (React dev mode mounts twice)", async () => {
+    const { app } = await rig([3000, 5000], async () => ({ action: "hold", pct: 0, reason: "", by: "rules" }));
+    const p = await player();
+    const ask = async () =>
+      (await (await app.request("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address: p.address }), headers: { "content-type": "application/json" } })).json()).nonce as string;
+    const first = await ask();
+    await ask();
+    const sig = await p.wallet.signData(Buffer.from(first).toString("hex"), p.address);
+    const verify = () => app.request("/api/auth/verify", { method: "POST", body: JSON.stringify({ address: p.address, ...sig }), headers: { "content-type": "application/json" } });
+    expect((await verify()).status).toBe(200);
+    expect((await verify()).status).not.toBe(200); // each nonce signs in once
+  }, 60_000);
+});
+
+describe("the node's refusals, for the play-by-play", () => {
+  it("knows a resubmit that already landed, and retries a tx sent before the node's clock", () => {
+    const included = { status: 400, data: { contents: 'ConwayMempoolFailure "All inputs are spent. Transaction has probably already been included"' } };
+    expect(nodeRefusal(included)).toMatchObject({ landed: true });
+    const early = new Error('Tx submit failed: {"contents":{"era":"ShelleyBasedEraConway","error":["ConwayUtxowFailure (UtxoFailure (OutsideValidityIntervalUTxO ...))"]}}');
+    expect(nodeRefusal(early)).toMatchObject({ retry: true });
+    expect(errText(early)).toBe("too early for the node's clock; trying again");
+    expect(errText(new Error('Tx submit failed: {"weird":1}'))).toBe("Tx submit failed");
+    expect(errText(new Error("E_FUNDS: too little ADA"))).toBe("E_FUNDS: too little ADA");
+  });
 });

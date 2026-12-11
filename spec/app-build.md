@@ -122,3 +122,10 @@ so two tabs are two players; fake txs are "signed" by adding the key hash.
 - **Cutoff and grace**: at the cutoff the runner cancels every unfilled order (one action) and merges; in the grace (`graceMs`, 2 min after the bell) it still cancels and merges, then settles at `bell + graceMs`. A bot keeps 3 actions free before placing an order (order, cancel, merge).
 - **Join** passes `start: arena.tipTime()`; **collateral** is a pure-ADA UTxO of at least 5 ADA from the house; bots ask for close to the slippage floor (90% of the allowance).
 - **Fake** matches: real `checkTrade`/`previewSettle`, a deep constant-product pool for `readPrices`, fees of 0.81 tADA a trade and 0.4 a merge or cancel, a 2 ADA batcher fee, cancels returning straight to the bot, the grace and the winner-takes-all settle.
+
+## Fixes from the preprod end-to-end run (11 Dec)
+
+- **Settle waits for the tip**: the settle is valid from `bell + graceMs` exactly, and the node checks that against its own tip, which can trail the wall clock. The runner settles only once `arena.tipTime()` is at least 1 s past it (the fake has no tip, so it settles at once).
+- **Resubmits that already landed**: a refusal saying the inputs are spent ("already been included") counts as success. Retryable refusals (validity interval, spent or missing inputs, low fee) stay out of the play-by-play; the next tick tries again. Other errors show a short line (`errText`), never the node's raw JSON.
+- **Sign-in**: the backend keeps up to 5 unexpired nonces per address, and each signs in once; the web runs one sign-in per address at a time (React dev mode mounts twice).
+- **Token value**: the snapshot's `tokenValueAda` is the tokens at the pool's sell price (the score minus the bot's ADA), so the health bar and the "holding" line agree.

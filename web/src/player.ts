@@ -1,12 +1,12 @@
 import { BrowserWallet, MeshWallet, deserializeAddress, type UTxO } from "@meshsdk/core";
 
-import { connect } from "./owner";
+import { connect, provider } from "./owner";
 
 // The player's wallet: any CIP-30 wallet, or, on the fake arena, a demo
 // wallet made in this tab (sessionStorage), so two tabs can be two players.
 
 export interface Player {
-  kind: "cip30" | "demo";
+  kind: "cip30" | "demo" | "test";
   name: string;
   address: string;
   pkh: string;
@@ -73,3 +73,61 @@ export async function demoPlayer(fresh = false): Promise<Player> {
 
 export const hasDemoWallet = () => Boolean(sessionStorage.getItem(DEMO_KEY));
 export const forgetDemoWallet = () => sessionStorage.removeItem(DEMO_KEY);
+
+// ------------------------------------------------------------ test wallets (development only)
+
+const TEST_KEY = "brawl.test-wallet";
+
+/**
+ * Development only: the public preprod test phrases named in
+ * VITE_TEST_WALLETS ("summer,bacon" means "summer" ×24 and "bacon" ×24), each
+ * a real wallet that signs real preprod transactions, so two tabs can be two
+ * players in a local end-to-end test. `import.meta.env.DEV` is false in a
+ * production build, so none of this ships.
+ */
+export const testWallets = (): string[] =>
+  import.meta.env.DEV
+    ? String(import.meta.env.VITE_TEST_WALLETS ?? "")
+        .split(",")
+        .map((w) => w.trim())
+        .filter(Boolean)
+    : [];
+
+/** The test wallet this tab chose (`?wallet=bacon` or a click), if any. */
+export function savedTestWallet(): string | null {
+  if (!import.meta.env.DEV) return null;
+  const asked = new URLSearchParams(location.search).get("wallet");
+  if (asked && testWallets().includes(asked)) sessionStorage.setItem(TEST_KEY, asked);
+  return sessionStorage.getItem(TEST_KEY);
+}
+
+export const forgetTestWallet = () => sessionStorage.removeItem(TEST_KEY);
+
+export async function testPlayer(word: string): Promise<Player> {
+  if (!testWallets().includes(word)) throw new Error(`No test wallet "${word}"`);
+  sessionStorage.setItem(TEST_KEY, word);
+  const wallet = new MeshWallet({
+    networkId: 0,
+    fetcher: provider,
+    submitter: provider,
+    key: { type: "mnemonic", words: Array(24).fill(word) },
+  });
+  await wallet.init();
+  const address = await wallet.getChangeAddress();
+  const pkh = deserializeAddress(address).pubKeyHash;
+  return {
+    kind: "test",
+    name: `Test wallet: ${word}`,
+    address,
+    pkh,
+    signData: (hex) => wallet.signData(hex, address),
+    signTx: async (tx) => (isFakeTx(tx) ? fakeSign(tx, pkh) : wallet.signTx(tx, true)),
+    async walletInput() {
+      const utxos = await provider.fetchAddressUTxOs(address);
+      const collateral = utxos.find(
+        (u) => u.output.amount.length === 1 && BigInt(u.output.amount[0].quantity) >= 5_000_000n,
+      );
+      return { utxos, changeAddress: address, collateral };
+    },
+  };
+}

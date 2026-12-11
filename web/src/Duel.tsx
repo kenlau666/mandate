@@ -10,11 +10,11 @@ import { CORNER, type Mood, Robot } from "./Robot";
 import { sfx } from "./sfx";
 
 const COMMANDS = [
-  { text: "Sell everything", label: "DUMP IT", icon: "💥" },
-  { text: "Buy the dip", label: "BUY THE DIP", icon: "🛒" },
-  { text: "Hold, don't trade", label: "HOLD!", icon: "✋" },
-  { text: "Go all in", label: "ALL IN", icon: "🚀" },
-  { text: "Cancel my orders", label: "CANCEL", icon: "🛑" },
+  { text: "Sell everything", label: "DUMP IT!", icon: "A", tone: "red" },
+  { text: "Buy the dip", label: "BUY DIP", icon: "B", tone: "white" },
+  { text: "Hold, don't trade", label: "HOLD!", icon: "X", tone: "gold" },
+  { text: "Go all in", label: "ALL IN", icon: "Y", tone: "cyan" },
+  { text: "Cancel my orders", label: "CANCEL", icon: "C", tone: "ghost" },
 ];
 
 /** Steps 2–4 for one duel: the lobby (challenge link, or accept), the live arena, the result. */
@@ -134,7 +134,7 @@ function Lobby(p: { snap: DuelSnapshot; mySide: Side | null; player: Player | nu
                     sfx.coin();
                   }}
                 >
-                  {copied ? "COPIED! ✔" : "COPY CHALLENGE LINK"}
+                  {copied ? "COPIED!" : "COPY CHALLENGE LINK"}
                 </button>
               </div>
               <p className="muted small">
@@ -189,8 +189,16 @@ function Lobby(p: { snap: DuelSnapshot; mySide: Side | null; player: Player | nu
             <b className="num">{Math.round(s.lengthMs / 60_000)} MIN</b>
           </div>
           <div className="tape-row">
-            <span>PRIZE</span>
-            <b className="num gold-text">{ada(BigInt(s.stake) * 2n)} tADA − 3%</b>
+            <span>SCORE</span>
+            <b className="num">ADA + TOKENS</b>
+          </div>
+          <div className="tape-row">
+            <span>HOUSE CUT</span>
+            <b className="num">3% OF ADA</b>
+          </div>
+          <div className="tape-row prize">
+            <span>WINNER TAKES</span>
+            <b className="num">BOTH BOTS</b>
           </div>
         </div>
       </div>
@@ -206,7 +214,7 @@ function Lobby(p: { snap: DuelSnapshot; mySide: Side | null; player: Player | nu
       ) : (
         <>
           <h2 className="select-title">CHOOSE YOUR FIGHTER</h2>
-          <FighterSelect pickLabel="ACCEPT ⚔" onPick={accept} onNew={() => p.go(`#/agents/new?then=${s.id}`)} />
+          <FighterSelect pickLabel="ACCEPT!" onPick={accept} onNew={() => p.go(`#/agents/new?then=${s.id}`)} />
         </>
       )}
       {error && <div className="banner error">{error}</div>}
@@ -440,7 +448,7 @@ function HealthBar(p: { side: SideSnapshot | null; corner: Side; stake: string; 
     <div className={`hp corner-${p.corner} ${p.leading ? "leading" : ""}`}>
       <div className="hp-top">
         <span className="hp-name">
-          {p.leading && <span className="crown">👑</span>}
+          {p.leading && <span className="crown" aria-label="leading" />}
           {b?.agentName ?? "???"}
         </span>
         <span className="hp-ada num" title="Score: ADA plus the tokens sold to the pool now">
@@ -515,7 +523,7 @@ function Fighter(p: { snap: DuelSnapshot; side: Side; mood: Mood; fx: FighterFx;
       <div className="stage-spot">
         {p.shout && (
           <div className="megaphone">
-            📣 <b>{p.shout.toUpperCase()}</b>
+            <b>{p.shout.toUpperCase()}!</b>
           </div>
         )}
         <div className="robot-wrap">
@@ -537,7 +545,7 @@ function Fighter(p: { snap: DuelSnapshot; side: Side; mood: Mood; fx: FighterFx;
       </div>
       {tokens > 0 && (
         <div className="holding">
-          HOLDING 
+          {"HOLDING "}
           <b className="num">{tokens.toLocaleString("en-US", { maximumFractionDigits: 0 })}</b> {p.snap.pool?.ticker} ≈ <b className="num">{b.tokenValueAda.toFixed(1)}</b> ADA
         </div>
       )}
@@ -652,10 +660,10 @@ function CornerMic({ id, side, corner }: { id: string; side: SideSnapshot; corne
   };
   return (
     <div className={`mic corner-${corner}`}>
-      <div className="mic-title">📣 SHOUT FROM YOUR CORNER</div>
+      <div className="mic-title">SHOUT FROM YOUR CORNER</div>
       <div className="mic-buttons">
         {COMMANDS.map((c) => (
-          <button key={c.text} className="mic-btn" disabled={busy} onClick={() => send(c.text)}>
+          <button key={c.text} className={`mic-btn tone-${c.tone}`} disabled={busy} onClick={() => send(c.text)}>
             <span className="ic">{c.icon}</span>
             {c.label}
           </button>
@@ -668,7 +676,7 @@ function CornerMic({ id, side, corner }: { id: string; side: SideSnapshot; corne
           void send(text);
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Tell ${side.agentName} anything… "take profit at +2%"`} maxLength={200} />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`> yell at ${side.agentName}: "take profit at +2%"_`} maxLength={200} />
         <button className="btn arcade" disabled={busy || !text.trim()}>
           SHOUT
         </button>
@@ -703,7 +711,7 @@ function PlayByPlay({ events, snap }: { events: DuelEvent[]; snap: DuelSnapshot 
       <ul>
         {list.map((e) => (
           <li key={e.id} className={`pb ${e.kind} ${e.side ? `corner-${e.side}` : "ring"}`}>
-            <span className="pb-ic">{KIND[e.kind].icon}</span>
+            <span className="pb-ic">{KIND[e.kind].label}</span>
             <span className="pb-who">{e.kind === "command" ? `${name(e.side)}'S CORNER` : name(e.side)}</span>
             <span className="pb-what">
               {e.kind === "decision" || e.kind === "command" ? <i>“{e.title}”</i> : e.title}
@@ -759,58 +767,100 @@ function Result({ snap, mySide, go }: { snap: DuelSnapshot; mySide: Side | null;
     played.current = true;
     setTimeout(() => (lost ? sfx.lose() : sfx.win()), 900);
   }, []);
-  const headline = r.outcome === "tie" ? "DRAW!" : won ? "YOU WIN!" : lost ? "YOU LOSE" : `${winner?.agentName.toUpperCase()} WINS!`;
+  const headline = r.outcome === "tie" ? "TOO CLOSE TO CALL" : won ? "YOU WIN!" : lost ? "YOU LOSE" : `${winner?.agentName.toUpperCase()} WINS!`;
   const mine = mySide ? snap.sides[mySide] : null;
+  const score = (sd: Side) => Number((sd === "a" ? r.scoreA : r.scoreB) ?? (sd === "a" ? r.finalA : r.finalB)) / 1e6;
+  const loser: Side | null = r.outcome === "tie" ? null : r.outcome === "a" ? "b" : "a";
+  const loserTokens = loser ? Number((loser === "a" ? r.tokensA : r.tokensB) ?? 0) / 10 ** dec : 0;
+  const potAda = (Number(r.payA) + Number(r.payB) + Number(r.fee)) / 1e6;
+  const ticker = snap.pool?.ticker ?? "tokens";
+  const tok = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
   return (
     <div className={`result-overlay ${won ? "won" : lost ? "lost" : "neutral"}`}>
       {!lost && <Confetti gold={Boolean(won)} />}
       <div className="result-card">
-        <div className="r-headline" data-text={headline}>
-          {headline}
+        <div className="r-left">
+          <div className="r-ko">{r.outcome === "tie" ? "DRAW" : "K.O."}</div>
+          <div className="r-headline">{headline}</div>
+          <div className="r-fighters">
+            {(["a", "b"] as Side[]).map((sd) => {
+              const b = snap.sides[sd]!;
+              const isW = r.outcome === sd;
+              return (
+                <div key={sd} className={`r-fighter corner-${sd} ${isW ? "w" : r.outcome === "tie" ? "" : "l"}`}>
+                  {isW && <div className="r-crown">WINNER!</div>}
+                  <Robot style={b.style} color={CORNER[sd]} mood={r.outcome === "tie" ? "idle" : isW ? "win" : "ko"} flip={sd === "b"} size={130} />
+                  <div className="plate">{b.agentName}</div>
+                  <div className="num r-final">SCORE {score(sd).toFixed(2)}</div>
+                </div>
+              );
+            })}
+          </div>
+          {lost && <div className="r-continue">CONTINUE?</div>}
         </div>
-        <div className="r-fighters">
-          {(["a", "b"] as Side[]).map((sd) => {
-            const b = snap.sides[sd]!;
-            const final = Number((sd === "a" ? r.scoreA : r.scoreB) ?? (sd === "a" ? r.finalA : r.finalB)) / 1e6;
-            const isW = r.outcome === sd;
-            return (
-              <div key={sd} className={`r-fighter corner-${sd} ${isW ? "w" : r.outcome === "tie" ? "" : "l"}`}>
-                <Robot style={b.style} color={CORNER[sd]} mood={r.outcome === "tie" ? "idle" : isW ? "win" : "ko"} flip={sd === "b"} size={130} />
-                <div className="plate">{b.agentName}</div>
-                <div className="num r-final">{final.toFixed(2)} <small>SCORE</small></div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="r-pay">
+        <div className="r-receipt">
+          <div className="r-pd">$ PAYDAY $</div>
           {r.outcome === "tie" ? (
-            <>Within {snap.rules.tieBps / 100}% of the stake: each bot goes home to its owner.</>
+            <div className="r-who">EACH BOT GOES HOME</div>
           ) : (
-            <>
-              <b>{winner?.agentName}</b> takes the pot
-            </>
+            <div className="r-who">{winner?.agentName.toUpperCase()} TAKES BOTH BOTS</div>
           )}
-          <div className="r-amount num">{shown.toFixed(2)} tADA</div>
-          {r.outcome !== "tie" && wonTokens > 0 && (
-            <div className="r-tokens">
-              + <b className="num">{wonTokens.toLocaleString("en-US", { maximumFractionDigits: 0 })}</b> {snap.pool?.ticker ?? "tokens"}, the loser's tokens too
-            </div>
-          )}
-          {r.outcome !== "tie" && <small>both bots' ADA, less the {ada(r.fee)} tADA house cut (3% of the ADA)</small>}
+          <div className="r-amount num">{shown.toFixed(2)}</div>
+          <div className="r-unit">
+            tADA{r.outcome !== "tie" && wonTokens > 0 && <span className="r-tok"> + {tok(wonTokens)} {ticker}</span>}
+            <br />
+            {r.outcome === "tie" ? "BACK TO YOUR WALLET" : won ? "TO YOUR WALLET" : `TO ${winner?.agentName.toUpperCase()}'S OWNER`}
+          </div>
+          <div className="r-lines">
+            {(["a", "b"] as Side[]).map((sd) => (
+              <div key={sd}>
+                <span>
+                  {snap.sides[sd]!.agentName}'s score
+                </span>
+                <span className="num">{score(sd).toFixed(2)}</span>
+              </div>
+            ))}
+            {r.outcome === "tie" ? (
+              <div className="sep">
+                <span>Within {snap.rules.tieBps / 100}% of the stake: a draw</span>
+                <span />
+              </div>
+            ) : (
+              <>
+                <div className="sep">
+                  <span>ADA in both bots</span>
+                  <span className="num">{potAda.toFixed(2)}</span>
+                </div>
+                <div>
+                  <span>House cut (3% of the ADA)</span>
+                  <span className="num">−{ada(r.fee)}</span>
+                </div>
+                {loserTokens > 0 && (
+                  <div>
+                    <span>{snap.sides[loser!]!.agentName}'s tokens</span>
+                    <span className="num">+{tok(loserTokens)} {ticker}</span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          <small className="r-tx">
+            {settled ? "Settled in the arena" : "Settle sent: waiting for the chain"}
+            {snap.txs.settle ? ` · tx ${snap.txs.settle.slice(0, 10)}` : ""} · bot keys deleted
+          </small>
         </div>
         <div className="r-actions">
           {mine && (
-            <button className="btn arcade gold" onClick={() => go(`#/fight/${mine.agentId}`)}>
-              REMATCH ⚔
+            <button className="btn arcade go-red" onClick={() => go(`#/fight/${mine.agentId}`)}>
+              <span className="key">A</span> REMATCH!
             </button>
           )}
           <button className="btn arcade" onClick={() => go("#/")}>
-            GARAGE
+            <span className="key">B</span> GARAGE
           </button>
         </div>
-        <small className="muted">
-          {settled ? "Settled in the arena" : "Settle sent: waiting for the chain"}
-          {snap.txs.settle ? ` · tx ${snap.txs.settle.slice(0, 10)}` : ""} · owner {short(snap.sides.a!.ownerAddress, 8, 4)} vs {short(snap.sides.b!.ownerAddress, 8, 4)}
+        <small className="muted r-owners">
+          owner {short(snap.sides.a!.ownerAddress, 8, 4)} vs {short(snap.sides.b!.ownerAddress, 8, 4)}
         </small>
       </div>
     </div>

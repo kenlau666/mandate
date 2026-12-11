@@ -83,14 +83,15 @@ export function Fight(p: { agentId: string; player: Player; mode: "fake" | "real
         </div>
         <div className="jackpot">
           <small>WINNER TAKES</small>
-          <b className="num">{(stake * 2 * 0.97).toFixed(2)} tADA</b>
+          <b className="num">BOTH BOTS</b>
+          <small>about {(stake * 2 * 0.97).toFixed(2)} tADA plus every token they hold</small>
         </div>
         <ul className="rules-list">
-          <li>💰 Highest score at the bell wins: ADA plus tokens at the pool's sell price. The winner takes both bots, ADA and every token (3% house cut on the ADA). Within 0.5%? A draw: each bot goes home.</li>
-          <li>🪙 Holding tokens at the bell is fine: they count at what they'd sell for.</li>
-          <li>⏱ Last 60 s: no new orders. After the bell, 2 minutes of grace to cancel and merge, then the settle.</li>
-          <li>⛽ Your bot pays its own network fees. Nobody shows up within an hour? Your stake comes home.</li>
-          {p.mode === "fake" && <li className="warn-text">🎮 Practice arena: no real tADA moves.</li>}
+          <li>▸ Highest score at the bell wins: ADA plus tokens at the pool's sell price. The winner takes both bots, ADA and every token (3% house cut on the ADA). Within 0.5%? A draw: each bot goes home.</li>
+          <li>▸ Holding tokens at the bell is fine: they count at what they'd sell for.</li>
+          <li>▸ Last 60 s: no new orders. After the bell, 2 minutes of grace to cancel and merge, then the settle.</li>
+          <li>▸ Your bot pays its own network fees. Nobody shows up within an hour? Your stake comes home.</li>
+          {p.mode === "fake" && <li className="warn-text">▸ Practice arena: no real tADA moves.</li>}
         </ul>
         <button className="btn arcade go insert" disabled={!agent || Boolean(busy) || p.mode === "off"} onClick={open}>
           {busy ? (

@@ -29,6 +29,8 @@ export interface Arena {
   getDuel(id: string): Promise<DuelView | undefined>;
   quote(pool: string, direction: "buy" | "sell", amountIn: bigint): Promise<bigint>;
   readPrices(pools: string[]): Promise<PoolPrice[]>;
+  /** The time of the chain's latest block (ms), when the arena can tell; the node judges validity against it. */
+  tipTime(): Promise<number | undefined>;
   buildOpen(p: { wallet: WalletInput; terms: DuelTerms; a: PlayerInput }): Promise<Built & { duelId: string }>;
   buildJoin(p: { wallet: WalletInput; duel: DuelView; b: PlayerInput }): Promise<Built>;
   buildTrade(p: { duel: DuelView; side: Side; orders: OrderIntent[]; cancel: TxInput[]; signer: string; collateral: WalletInput }): Promise<Built>;
@@ -61,6 +63,7 @@ function bind(lib: ArenaLib, fetcher: IFetcher, reg: ArenaRegistry, now: () => n
     getDuel: (id: string) => lib.getDuel(fetcher, reg, id),
     quote: (pool: string, direction: "buy" | "sell", amountIn: bigint) => lib.quote(fetcher, pool, direction, amountIn),
     readPrices: (pools: string[]) => lib.readPrices(fetcher, pools),
+    tipTime: async () => (lib.tipTime ? lib.tipTime(fetcher) : undefined),
     buildOpen: (p: { wallet: WalletInput; terms: DuelTerms; a: PlayerInput }) => lib.buildOpen({ fetcher, reg, ...p }),
     buildJoin: async (p: { wallet: WalletInput; duel: DuelView; b: PlayerInput }) => {
       const start = lib.tipTime ? await lib.tipTime(fetcher) : undefined;

@@ -16,8 +16,47 @@ import type { DuelRecord, DuelSide, Store } from "./store.js";
 
 const ADA = 1_000_000n;
 const SIDES: Side[] = ["a", "b"];
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
-const codeOf = (e: unknown) => /\b(E_[A-Z_]+)\b/.exec(errText(e))?.[1];
+/** How far past the grace the chain tip must be before the settle goes out. */
+const SETTLE_MARGIN_MS = 1000;
+
+/** The error's whole text: submit APIs throw plain objects as often as Errors. */
+function rawErr(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === "object") {
+    try {
+      return JSON.stringify(e);
+    } catch {
+      return String(e);
+    }
+  }
+  return String(e);
+}
+const codeOf = (e: unknown) => /\b(E_[A-Z_]+)\b/.exec(rawErr(e))?.[1];
+
+/**
+ * What the node's refusal means, for the ones the runner knows. `landed`: the tx
+ * (or one spending the same inputs) is already on the chain, so it worked.
+ * `retry`: it goes through on a later tick by itself.
+ */
+export function nodeRefusal(e: unknown): { text: string; retry: boolean; landed?: boolean } | undefined {
+  const s = rawErr(e);
+  if (/already been included|All inputs are spent/i.test(s)) return { text: "already on the chain", retry: true, landed: true };
+  if (/OutsideValidityInterval/.test(s)) return { text: "too early for the node's clock; trying again", retry: true };
+  if (/BadInputsUTxO|ValueNotConserved/.test(s)) return { text: "the chain moved on under it; trying again", retry: true };
+  if (/FeeTooSmall/.test(s)) return { text: "the network fee was too low", retry: true };
+  if (/ScriptFailure|PlutusFailure|ValidationTagMismatch|EvaluationFailure/.test(s)) return { text: "the arena's script said no", retry: false };
+  return undefined;
+}
+
+/** The error in a line a player can read: no raw JSON from the node. */
+export function errText(e: unknown): string {
+  const known = nodeRefusal(e);
+  if (known) return known.text;
+  const s = rawErr(e);
+  const json = s.search(/[{[]/);
+  const head = (json < 0 ? s : s.slice(0, json)).trim().replace(/[\s:,(-]+$/, "");
+  return (head || "the node refused the transaction").slice(0, 200);
+}
 
 export interface House extends Signer {
   address: string;
@@ -648,6 +687,11 @@ export class Runner {
       this.event({ duelId: d.id, side, kind: kind === "merge" ? "merge" : "trade", title, txHash: hash });
       return true;
     } catch (e) {
+      const known = nodeRefusal(e);
+      // Already on the chain (a resubmit while the indexer lagged): it worked.
+      if (known?.landed) return true;
+      // The next tick tries again with fresh inputs; nothing to tell the player.
+      if (known?.retry) return false;
       const code = codeOf(e);
       this.event({ duelId: d.id, side, kind: code ? "skip" : "error", title: `${title}: refused`, detail: errText(e), code });
       return false;
@@ -658,6 +702,11 @@ export class Runner {
 
   private async settle(d: DuelRecord, view: DuelView) {
     const m = this.duelMem(d.id);
+    // The settle is valid from bell + grace exactly. The node judges that against
+    // its own tip, which can trail the wall clock by a block or two: wait for it.
+    const opens = (view.bell ?? 0) + view.terms.graceMs;
+    const tip = await this.arena.tipTime().catch(() => undefined);
+    if (tip !== undefined && tip < opens + SETTLE_MARGIN_MS) return;
     try {
       const collateral = await this.arena.walletInput(this.house.address);
       const built = await this.arena.buildSettle({ duel: view, collateral });
@@ -682,6 +731,7 @@ export class Runner {
         };
       });
     } catch (e) {
+      if (nodeRefusal(e)?.retry) return; // the next tick settles
       this.event({ duelId: d.id, kind: "error", title: "Settling failed; retrying next tick", detail: errText(e), code: codeOf(e) });
     }
   }
@@ -756,8 +806,10 @@ export class Runner {
       const bot = view?.bots[s];
       const b = this.bot(d.id, s);
       const tokens = bot && view ? this.totalTokens(view, bot) : 0n;
-      const tokenValueAda = (Number(tokens) / dec) * (price ?? 0);
       const lovelace = bot?.lovelace ?? 0n;
+      const scoreAda = score ? Number(s === "a" ? score.scoreA : score.scoreB) / 1e6 : undefined;
+      // The tokens at the pool's sell price, as the score counts them (the mid price only until the pools are read).
+      const tokenValueAda = scoreAda !== undefined ? Math.max(0, scoreAda - Number(lovelace) / 1e6) : (Number(tokens) / dec) * (price ?? 0);
       return {
         side: s,
         ownerPkh: rec.ownerPkh,
@@ -769,7 +821,7 @@ export class Runner {
         tokens: tokens.toString(),
         tokenValueAda,
         valueAda: Number(lovelace) / 1e6 + tokenValueAda,
-        scoreAda: score ? Number(s === "a" ? score.scoreA : score.scoreB) / 1e6 : Number(lovelace) / 1e6 + tokenValueAda,
+        scoreAda: scoreAda ?? Number(lovelace) / 1e6 + tokenValueAda,
         actions: bot?.actions ?? 0,
         actionsLeft: (terms?.maxActions ?? 0) - (bot?.actions ?? 0),
         orders: (bot?.orders ?? []).map((o) => ({ direction: o.direction, amountIn: o.amountIn.toString(), minReceive: o.minReceive.toString() })),

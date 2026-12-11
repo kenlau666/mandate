@@ -6,17 +6,17 @@ import { Robot } from "./Robot";
 import { sfx } from "./sfx";
 
 const EXAMPLES = [
-  { icon: "🏄", text: "Ride the momentum: buy when MIN pumps, bail the moment it turns. Aggressive." },
-  { icon: "🦀", text: "Patient dip buyer. Only buy after a real drop, take profit at +2%, never hold into the bell." },
-  { icon: "🛡", text: "Careful. Small trades, protect the stake, I'd rather tie than lose." },
-  { icon: "🚀", text: "Full degen. All in early and pray." },
+  { icon: "▸", text: "Ride the momentum: buy when MIN pumps, bail the moment it turns. Aggressive." },
+  { icon: "▸", text: "Patient dip buyer. Only buy after a real drop, take profit at +2%, keep a winner into the bell." },
+  { icon: "▸", text: "Careful. Small trades, protect the stake, I'd rather tie than lose." },
+  { icon: "▸", text: "Full degen. All in early and ride it to the bell." },
 ];
 
 export const STYLE_INFO: Record<Style, { label: string; color: string; blurb: string }> = {
-  momentum: { label: "RACER", color: "#FF5A1F", blurb: "Chases pumps" },
-  dip: { label: "CLAWBOT", color: "#18C8FF", blurb: "Catches knives" },
-  steady: { label: "TANK", color: "#7CFF6B", blurb: "Never panics" },
-  degen: { label: "ROCKET", color: "#B84DFF", blurb: "All gas, no brakes" },
+  momentum: { label: "RACER", color: "#FF3B5C", blurb: "Chases pumps" },
+  dip: { label: "CLAWBOT", color: "#2EC4FF", blurb: "Catches knives" },
+  steady: { label: "TANK", color: "#3DDC84", blurb: "Never panics" },
+  degen: { label: "ROCKET", color: "#B266FF", blurb: "All gas, no brakes" },
 };
 export const STYLE_LABEL: Record<Style, string> = { momentum: "Momentum", dip: "Dip buyer", steady: "Steady", degen: "Degen" };
 
@@ -64,7 +64,8 @@ export function NewAgent(p: { llmReady: boolean; onSaved: (a: Agent) => void; on
       <Steps at={1} />
       <div className="forge-grid">
         <div className={`forge-show ${busy ? "forging" : ""}`} style={{ "--c": STYLE_INFO[style].color } as React.CSSProperties}>
-          <div className="rays" />
+          <div className="workshop-tag">MEANWHILE, IN THE WORKSHOP…</div>
+          <div className="lamp" />
           <div className="forge-robot">
             {draft ? (
               <Robot style={draft.style} color={STYLE_INFO[draft.style].color} mood={busy ? "think" : "win"} size={230} />
@@ -72,7 +73,13 @@ export function NewAgent(p: { llmReady: boolean; onSaved: (a: Agent) => void; on
               <div className="mystery">?</div>
             )}
           </div>
-          <div className="pedestal" />
+          <div className="bench" />
+          {busy && (
+            <>
+              <span className="sfx-word bzzt">BZZT!</span>
+              <span className="sfx-word klang">KLANG!</span>
+            </>
+          )}
           <div className="forge-name">{draft?.name || (busy ? "FORGING…" : "YOUR FIGHTER")}</div>
           {draft && (
             <div className="statline">
@@ -88,7 +95,10 @@ export function NewAgent(p: { llmReady: boolean; onSaved: (a: Agent) => void; on
           <p className="lede">
             Tell it how to trade, in your own words. {p.llmReady ? "The AI writes its playbook." : "The AI is offline: a playbook is picked from your words."}
           </p>
-          <textarea rows={3} value={words} onChange={(e) => setWords(e.target.value)} placeholder="e.g. Buy the dips, take profit fast, never get caught holding at the bell." />
+          <label className="orders">
+            <span>YOUR ORDERS</span>
+            <textarea rows={3} value={words} onChange={(e) => setWords(e.target.value)} placeholder="e.g. Buy the dips, take profit fast, hold a winner into the bell." />
+          </label>
           <div className="examples">
             {EXAMPLES.map((x) => (
               <button key={x.text} className="chip" onClick={() => setWords(x.text)}>
@@ -98,7 +108,7 @@ export function NewAgent(p: { llmReady: boolean; onSaved: (a: Agent) => void; on
           </div>
           <div className="row">
             <button className="btn arcade gold" disabled={!words.trim() || busy} onClick={runDraft}>
-              {busy && !draft ? "FORGING… (10–20 s)" : draft ? "RE-FORGE ↻" : "⚡ FORGE IT"}
+              {busy && !draft ? "FORGING… (10–20 s)" : draft ? "RE-FORGE" : "FORGE IT!"}
             </button>
             <button className="link" onClick={p.onCancel}>
               cancel
@@ -113,7 +123,7 @@ export function NewAgent(p: { llmReady: boolean; onSaved: (a: Agent) => void; on
               </div>
               <AgentFields value={draft} onChange={setDraft} />
               <button className="btn arcade go" disabled={busy || !draft.name.trim()} onClick={save}>
-                SAVE &amp; FIGHT ⚔
+                SAVE &amp; PICK A FIGHT
               </button>
             </div>
           )}
@@ -168,7 +178,7 @@ export function AgentFields<T extends Editable>(p: { value: T; onChange: (v: T) 
         ))}
       </div>
       <label>
-        <span>AGGRESSION {"🔥".repeat(v.aggression)}</span>
+        <span>AGGRESSION {"■".repeat(v.aggression)}{"□".repeat(5 - v.aggression)}</span>
         <input type="range" min={1} max={5} value={v.aggression} onChange={(e) => p.onChange({ ...v, aggression: Number(e.target.value) })} />
       </label>
     </div>
@@ -205,7 +215,7 @@ export function FighterSelect(p: { onPick: (a: Agent) => void; onNew: () => void
             <Meter label="AGGRO" value={a.aggression} />
             <div className="fcard-book">{a.playbook}</div>
             <button className="btn arcade gold" onClick={() => p.onPick(a)}>
-              {p.pickLabel ?? "FIGHT ⚔"}
+              {p.pickLabel ?? "FIGHT!"}
             </button>
           </div>
         );
@@ -225,7 +235,7 @@ export function Steps({ at }: { at: 1 | 2 | 3 | 4 }) {
     <ol className="steps">
       {steps.map((s, i) => (
         <li key={s} className={i + 1 === at ? "on" : i + 1 < at ? "done" : ""}>
-          <span>{i + 1 < at ? "✔" : i + 1}</span> {s}
+          <span>{i + 1}</span> {s}
         </li>
       ))}
     </ol>

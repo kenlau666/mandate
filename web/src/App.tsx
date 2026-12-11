@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AccountView } from "./AccountView";
 import { FighterSelect, NewAgent, Steps } from "./Agents";
@@ -9,7 +9,7 @@ import { Fight } from "./Fight";
 import { ada, errorMessage, short } from "./format";
 import { NewBot } from "./NewBot";
 import { type Connected, walletsInstalled } from "./owner";
-import { type Player, connectCip30, demoPlayer, forgetDemoWallet, hasDemoWallet } from "./player";
+import { type Player, connectCip30, demoPlayer, forgetDemoWallet, forgetTestWallet, hasDemoWallet, savedTestWallet, testPlayer, testWallets } from "./player";
 import { Rescue } from "./Rescue";
 import { CORNER, Robot } from "./Robot";
 import { setSfx, sfx, sfxOn } from "./sfx";
@@ -37,15 +37,26 @@ export function App() {
   const [sound, setSound] = useState(sfxOn());
   const { parts, query, go } = useRoute();
 
-  const signIn = useCallback(async (p: Player) => {
-    setError("");
-    try {
-      const { payloadHex } = await api.nonce(p.address);
-      await api.verify(p.address, await p.signData(payloadHex));
-      setMe(await api.me());
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+  // One sign-in per address at a time: in dev, React mounts twice and the
+  // auto-resume would otherwise ask for two nonces and sign the stale one.
+  const signing = useRef(new Map<string, Promise<void>>());
+  const signIn = useCallback((p: Player) => {
+    const running = signing.current.get(p.address);
+    if (running) return running;
+    const run = (async () => {
+      setError("");
+      try {
+        const { payloadHex } = await api.nonce(p.address);
+        await api.verify(p.address, await p.signData(payloadHex));
+        setMe(await api.me());
+      } catch (e) {
+        setError(errorMessage(e));
+      } finally {
+        signing.current.delete(p.address);
+      }
+    })();
+    signing.current.set(p.address, run);
+    return run;
   }, []);
 
   const use = useCallback(
@@ -67,7 +78,9 @@ export function App() {
   useEffect(() => {
     api.status().then(setStatus, () => setStatus("down"));
     api.me().then(setMe, () => setMe(null));
-    if (hasDemoWallet()) void use(() => demoPlayer());
+    const test = savedTestWallet();
+    if (test) void use(() => testPlayer(test));
+    else if (hasDemoWallet()) void use(() => demoPlayer());
   }, [use]);
 
   const down = status === "down";
@@ -82,7 +95,7 @@ export function App() {
   } else if (parts[0] === "duel" && parts[1]) {
     body = <DuelPage id={parts[1]} player={player} me={signedIn ? me : null} mode={mode} go={go} />;
   } else if (!signedIn) {
-    body = <Hero mode={mode} player={player} onCip30={(id) => use(() => connectCip30(id))} onDemo={() => use(() => demoPlayer())} onSignIn={() => player && signIn(player)} />;
+    body = <Hero mode={mode} player={player} onCip30={(id) => use(() => connectCip30(id))} onDemo={() => use(() => demoPlayer())} onTest={(w) => use(() => testPlayer(w))} onSignIn={() => player && signIn(player)} />;
   } else if (parts[0] === "agents" && parts[1] === "new") {
     const then = query.get("then");
     body = <NewAgent llmReady={llmReady} onSaved={(a) => go(then ? `#/duel/${then}` : `#/fight/${a.id}`)} onCancel={() => go(then ? `#/duel/${then}` : "#/")} />;
@@ -106,9 +119,7 @@ export function App() {
       <Backdrop />
       <header className="top">
         <button className="brand" onClick={() => go("#/")}>
-          <span className="logo" data-text="BOT BRAWL">
-            BOT BRAWL
-          </span>
+          <span className="logo">BOT BRAWL</span>
           <small>AI TRADING BOTS · HEAD TO HEAD · CARDANO</small>
         </button>
         <div className="top-right">
@@ -121,7 +132,7 @@ export function App() {
             }}
             title="Sound effects"
           >
-            {sound ? "🔊 SFX" : "🔇 SFX"}
+            {sound ? "♪ SOUND ON" : "♪ SOUND OFF"}
           </button>
           {status && status !== "down" && (
             <span className="pill">
@@ -135,7 +146,7 @@ export function App() {
               {player.name} · {short(player.address, 12, 6)}
             </span>
           ) : (
-            <WalletPicker mode={mode} onCip30={(id) => use(() => connectCip30(id))} onDemo={() => use(() => demoPlayer())} />
+            <WalletPicker mode={mode} onCip30={(id) => use(() => connectCip30(id))} onDemo={() => use(() => demoPlayer())} onTest={(w) => use(() => testPlayer(w))} />
           )}
           {player && !signedIn && !down && (
             <button className="btn small" onClick={() => signIn(player)}>
@@ -148,6 +159,7 @@ export function App() {
               onClick={async () => {
                 await api.logout().catch(() => undefined);
                 if (player?.kind === "demo") forgetDemoWallet();
+                if (player?.kind === "test") forgetTestWallet();
                 setMe(null);
                 setPlayer(null);
               }}
@@ -174,7 +186,7 @@ export function App() {
   );
 }
 
-function WalletPicker(p: { mode: string; onCip30: (id: string) => void; onDemo: () => void; big?: boolean }) {
+function WalletPicker(p: { mode: string; onCip30: (id: string) => void; onDemo: () => void; onTest: (word: string) => void; big?: boolean }) {
   const wallets = walletsInstalled();
   return (
     <span className={`wallets ${p.big ? "big" : ""}`}>
@@ -183,35 +195,47 @@ function WalletPicker(p: { mode: string; onCip30: (id: string) => void; onDemo: 
           <img src={w.icon} alt="" /> {w.name}
         </button>
       ))}
+      {testWallets().map((w) => (
+        <button key={`test-${w}`} className="btn small demo" onClick={() => p.onTest(w)} title={`Development only: the public test phrase "${w}" ×24`}>
+          🧪 {w}
+        </button>
+      ))}
       {p.mode === "fake" && (
         <button className="btn small demo" onClick={p.onDemo} title="A throwaway key made in this tab, for the practice arena">
-          🎮 Demo wallet
+          Demo wallet
         </button>
       )}
-      {wallets.length === 0 && p.mode !== "fake" && <span className="pill warn">no Cardano wallet found</span>}
+      {wallets.length === 0 && p.mode !== "fake" && testWallets().length === 0 && <span className="pill warn">no Cardano wallet found</span>}
     </span>
   );
 }
 
-function Hero(p: { mode: string; player: Player | null; onCip30: (id: string) => void; onDemo: () => void; onSignIn: () => void }) {
+function Hero(p: { mode: string; player: Player | null; onCip30: (id: string) => void; onDemo: () => void; onTest: (word: string) => void; onSignIn: () => void }) {
   return (
     <section className="hero">
+      <div className="hero-credit">© PREPROD ARCADE · 1 CREDIT = YOUR STAKE IN tADA</div>
       <div className="hero-stage">
         <div className="hero-bot left">
-          <Robot style="momentum" color={CORNER.a} mood="attack" size={220} />
+          <Robot style="momentum" color={CORNER.a} mood="attack" size={200} />
         </div>
         <div className="hero-mid">
-          <div className="hero-logo" data-text="BOT BRAWL">
-            BOT BRAWL
+          <div className="hero-logo">
+            BOT
+            <br />
+            BRAWL
           </div>
-          <div className="hero-tag">BUILD A TRADING BOT · SEND IT TO FIGHT · TAKE THE POT</div>
+          <div className="hero-tag">
+            AI TRADING BOTS · HEAD TO HEAD
+            <br />
+            <span>THE BETTER BOT TAKES BOTH</span>
+          </div>
         </div>
         <div className="hero-bot right">
-          <Robot style="degen" color={CORNER.b} mood="attack" flip size={220} />
+          <Robot style="dip" color={CORNER.b} mood="attack" flip size={200} />
         </div>
       </div>
-      <p className="lede center">
-        Describe how your AI agent should trade. Stake tADA and challenge a friend's bot. Both bots trade the same Cardano pool on their own while you shout
+      <p className="lede center dialog">
+        Tell a bot how to trade in one sentence. Stake tADA and challenge a friend's bot. Both bots trade the same Cardano pool on their own while you shout
         orders from the corner. At the bell, <b className="gold-text">the bot worth more takes both bots, tokens and all.</b>
       </p>
       <Steps at={1} />
@@ -222,8 +246,8 @@ function Hero(p: { mode: string; player: Player | null; onCip30: (id: string) =>
           </button>
         ) : (
           <>
-            <div className="blink">▶ INSERT COIN ◀</div>
-            <WalletPicker mode={p.mode} onCip30={p.onCip30} onDemo={p.onDemo} big />
+            <div className="blink">INSERT COIN</div>
+            <WalletPicker mode={p.mode} onCip30={p.onCip30} onDemo={p.onDemo} onTest={p.onTest} big />
           </>
         )}
         {p.mode === "fake" && !p.player && <p className="muted small">Practice arena: a demo wallet is enough and no real tADA moves. Two tabs = two players.</p>}
@@ -232,13 +256,45 @@ function Hero(p: { mode: string; player: Player | null; onCip30: (id: string) =>
   );
 }
 
-/** The synthwave sky and grid behind everything. */
+/** A tiny seeded random, so the skyline is the same on every load. */
+function seeded(seed: number) {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+}
+const STARS = (() => {
+  const r = seeded(7);
+  const tint = ["#FFFFFF", "#FFD23F", "#9AE6FF"];
+  return Array.from({ length: 110 }, () => `${Math.round(r() * 2400)}px ${Math.round(r() * 700)}px 0 ${tint[Math.floor(r() * 3)]}`).join(",");
+})();
+const CITY = (() => {
+  const r = seeded(11);
+  const out: { x: number; w: number; h: number; lit: string[] }[] = [];
+  const lights = ["#FFD23F", "#FF7BD5", "#2EC4FF", "", "", ""];
+  for (let x = 0; x < 2400; ) {
+    const w = [60, 80, 100, 120][Math.floor(r() * 4)];
+    const h = [90, 130, 170, 210, 250][Math.floor(r() * 5)];
+    out.push({ x, w, h, lit: Array.from({ length: 6 }, () => lights[Math.floor(r() * lights.length)]) });
+    x += w;
+  }
+  return out;
+})();
+
+/** The pixel night: stars, a blocky moon, a lit skyline and the street, under scanlines. */
 function Backdrop() {
   return (
     <div className="backdrop" aria-hidden>
       <div className="sky" />
-      <div className="sun" />
-      <div className="floor" />
+      <div className="stars" style={{ boxShadow: STARS }} />
+      <div className="moon" />
+      <div className="city">
+        {CITY.map((b) => (
+          <div key={b.x} className="bldg" style={{ left: b.x, width: b.w, height: b.h + 60 }}>
+            {b.w >= 80 &&
+              b.lit.map((c, i) => (c ? <i key={i} style={{ left: 12 + (i % 3) * 22, top: 18 + Math.floor(i / 3) * 28, background: c }} /> : null))}
+          </div>
+        ))}
+      </div>
+      <div className="street" />
       <div className="scan" />
     </div>
   );
