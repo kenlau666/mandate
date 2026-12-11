@@ -1,2 +1,6 @@
 .duel-preprod.json
 .duel-script-preprod.json
+.minswap-check.json
+# arena-preprod.ts run state (registry, duels)
+.arena-*.json
+.arena-*.json.players

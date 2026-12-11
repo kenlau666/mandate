@@ -16,3 +16,4 @@ export * from "./bot/build.js";
 export * from "./bot/draft.js";
 export * from "./bot/setup.js";
 export * from "./duel/duel.js";
+export * as arena from "./arena/index.js";

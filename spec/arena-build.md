@@ -1,0 +1,157 @@
+# Arena build plan (11–13 Dec 2026)
+
+Two agents build at the same time and meet at one interface.
+
+| | Chain agent | App agent |
+|---|---|---|
+| Owns | `on-chain/`, `off-chain/src/arena/`, `off-chain/scripts/arena-preprod.ts`, `spec/bot-brawl.md` (arena section), `deployments/preprod.md` | `backend/`, `web/`, `mcp/`, `spec/app-build.md` |
+| Branch | `bot-brawl/arena` | its own worktree branch |
+| Never touches | `backend/`, `web/`, `mcp/` | `on-chain/`, `off-chain/` |
+
+The design is the architecture page (Architecture v2: the arena). This file fixes what each side builds and the TypeScript interface between them. If the interface has to change, the chain agent changes this file and tells the app agent.
+
+Hacking ends **13 Dec 18:00 UTC**. Everything below is aimed at a working preprod demo by **13 Dec 06:00 UTC**, leaving the rest for integration and the video.
+
+## Chain agent milestones
+
+| # | What | Done when | Est. |
+|---|---|---|---|
+| C0 | **Minswap check.** On preprod, with a tiny always-true V3 script standing in for the arena: an order whose success and refund receiver is that script's address with no datum; cancel it with canceller `OAMSpendScript(that script)`; let one expire and get refunded. | Three tx hashes in `deployments/preprod.md`, or a design change if Minswap refuses any of them. | 1 h |
+| C1 | **`arena.ak` core.** Mint `Open{seed}` / `WithDuel`; spend `Join`, `Settle`, `Cancel` (duel UTxO); `Trade`, `Merge`, `Claim{preimage}` (bot address); strays. Out + fee ≥ In, order shape, caps, bell freeze, one duel per tx, `E_RULE`. | `aiken check` passes, including attack tests, each failing with its own trace code. | 4 h |
+| C2 | **Rule scripts.** `rule_pools`, `rule_cutoff`, `rule_stretch`, `rule_slippage`: withdraw handlers parameterised by the arena hash; publish = register by anyone, unregister only with the house key. | Tests pass for each rule, and a trade that skips a listed rule fails with `E_RULE`. | 2 h |
+| C3 | **`off-chain/src/arena/`.** Datums, ids, tags, addresses, reads, builders and pre-flight checks matching the interface below; unit tests against the blueprint. | `just test-off-chain` passes. | 3 h |
+| C4 | **Preprod run.** `scripts/arena-preprod.ts`: publish, register rules, open, join, trade, fill, merge, settle, claim, plus refused attacks; writes `ARENA_PREPROD`. | All steps land on preprod; hashes in `deployments/preprod.md`. | 2 h |
+| C5 | **Spec and docs.** The arena section of `spec/bot-brawl.md`, the README and the test count. | The spec matches the code. | 1 h |
+
+C3 starts with a stub: the module exports every function below and each one throws `not built`, so the app agent's code type-checks against it on day one.
+
+## App agent scope (it writes `spec/app-build.md`)
+
+- **Agent keys:** one fresh key per bot, created at open or join, sealed with the existing `Keystore`, deleted after the bell.
+- **Runner:** ticks each block; reads the duel, decides with the LLM from the playbook plus the player's latest command, checks with `checkTrade`, builds with `buildTrade`, signs with the agent key and the house key (collateral), and submits. Merges fills; settles at the bell; claims leftovers; cancels expired lobbies.
+- **API and SSE:** agents (off-chain playbooks), duels (open and join return an unsigned tx for the player's CIP-30 wallet), commands, live events.
+- **Web:** create agent → fight (open or accept a challenge link) → live arena with a command box → result.
+- **MCP:** later, if time allows: a player's own agent trades its bot with the player's key.
+
+Until the chain branch merges, the app agent uses a fake `arena` adapter with the same interface.
+
+## The interface (`bot-brawl-off-chain`, from `off-chain/src/arena/index.ts`)
+
+Imported as one namespace, because `quote` and `DuelTerms` already exist at the package root for v1: `import { arena } from "bot-brawl-off-chain"`, then `arena.buildTrade(…)`, `arena.DuelView`. Browser-safe. Every builder returns an **unsigned** transaction; the caller signs and submits. Times are POSIX milliseconds. Amounts are lovelace or token units as `bigint`.
+
+```ts
+import type { IFetcher, TxInput, UTxO, Asset } from "@meshsdk/core";
+
+export type Side = "a" | "b";
+export type RuleName = "pools" | "cutoff" | "stretch" | "slippage";
+
+/** Where one arena version lives on a network. */
+export interface ArenaVersion {
+  version: number;
+  status: "open" | "draining" | "retired";
+  arena: { hash: string; ref: TxInput };
+  rules: Record<RuleName, { hash: string; ref: TxInput }>;
+}
+export interface ArenaRegistry { networkId: 0 | 1; current: number; versions: ArenaVersion[] }
+export const ARENA_PREPROD: ArenaRegistry;            // filled in by C4
+
+export interface RuleSettings {
+  pools: string[];        // allowed Minswap V2 pools, as LP asset units
+  cutoffMs: number;       // no orders in the last cutoffMs before the bell
+  stretchMs: number;      // only token→ADA in the last stretchMs (default 0: tokens count at the settle)
+  slippageBps: number;    // minReceive ≥ quote × (1 − slippage)
+}
+
+export interface DuelTerms {
+  stake: bigint;
+  lengthMs: number;
+  joinBy: number;
+  rules: RuleSettings;
+  maxActions: number;      // trades + merges per bot
+  maxTxFee: bigint;        // network fee a bot may pay per tx
+  maxBatcherFee: bigint;
+  feeTo: string;           // bech32 address
+  feeBps: number;          // 300 = 3%
+  tieBps: number;          // 50 = scores within 0.5% of the stake tie
+  graceMs: number;         // after the bell: cancels and merges only; the settle opens at bell + graceMs (default 120_000)
+}
+export const DEFAULT_TERMS: (feeTo: string) => DuelTerms;
+// 25 tADA, 5 min, join within 1 h, cutoff 60 s, stretch 90 s, slippage 3%,
+// 12 actions, 0.8 tADA tx fee, 2 tADA batcher fee, 3%, 0.5%
+
+export interface PlayerInput {
+  key: string;            // player's payment key hash (signs open/join)
+  agent: string;          // the bot's fresh agent key hash
+  payout: string;         // bech32 address
+  claimAfter?: number;    // default: joinBy + lengthMs (the latest possible bell)
+}
+
+export interface OrderView {
+  input: TxInput; direction: "buy" | "sell";
+  amountIn: bigint; minReceive: bigint; expiresAt: number;
+}
+export interface BotView {
+  side: Side;
+  address: string;
+  utxo: UTxO;                  // the marked bot UTxO
+  actions: number;
+  lovelace: bigint;            // marked UTxO + fills at the address (what the settle will count after a merge)
+  tokens: Asset[];
+  fills: UTxO[];               // unmerged value at the address
+  orders: OrderView[];         // this bot's pending Minswap orders
+}
+export type DuelStatus = "lobby" | "live" | "frozen" | "settled" | "cancelled";
+export interface DuelView {
+  id: string;                  // 28-byte hex
+  version: number;
+  utxo?: UTxO;                 // the duel UTxO (absent once settled/cancelled)
+  terms: DuelTerms;
+  a: PlayerInput; b?: PlayerInput;
+  bell?: number;
+  status: DuelStatus;
+  bots: Partial<Record<Side, BotView>>;
+}
+
+// Reads
+export function listDuels(fetcher: IFetcher, reg: ArenaRegistry): Promise<DuelView[]>;
+export function getDuel(fetcher: IFetcher, reg: ArenaRegistry, id: string): Promise<DuelView | undefined>;
+export function quote(fetcher: IFetcher, pool: string, direction: "buy" | "sell", amountIn: bigint): Promise<bigint>;
+
+// What a player or the runner sends
+export interface WalletInput { utxos: UTxO[]; changeAddress: string; collateral?: UTxO }
+export interface Built { txHex: string; signers: string[] /* key hashes that must sign */ }
+
+export interface OrderIntent { direction: "buy" | "sell"; amountIn: bigint | "all"; minReceive: bigint }
+
+export function buildOpen(p: { fetcher: IFetcher; reg: ArenaRegistry; wallet: WalletInput; terms: DuelTerms; a: PlayerInput }): Promise<Built & { duelId: string }>;
+export function buildJoin(p: { fetcher: IFetcher; reg: ArenaRegistry; wallet: WalletInput; duel: DuelView; b: PlayerInput; now: number; start?: number /* tipTime(); bell = start + lengthMs */ }): Promise<Built>;
+export function tipTime(fetcher: IFetcher): Promise<number | undefined>;
+export function buildTrade(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; orders: OrderIntent[]; cancel: TxInput[]; signer: string /* agent or player key hash */; collateral: WalletInput; now: number }): Promise<Built>;
+export function buildMerge(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; signer: string; collateral: WalletInput; now: number }): Promise<Built>;
+export function buildSettle(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; collateral: WalletInput; now: number }): Promise<Built & { preview: SettlePreview }>; // from bell + graceMs
+export function buildCancel(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; wallet: WalletInput; now: number }): Promise<Built>;
+export function buildClaim(p: { fetcher: IFetcher; reg: ArenaRegistry; address: string; preimage: { duelId: string; side: Side; payout: string; claimAfter: number }; collateral: WalletInput; now: number }): Promise<Built>;
+
+/** Pre-flight: the same rules the arena enforces. Empty = would pass. Codes match the trace codes (E_CUTOFF, E_STRETCH, E_ACTIONS, E_SLIP, …). */
+export function checkTrade(duel: DuelView, side: Side, orders: OrderIntent[], now: number, quotes?: bigint[]): string[];
+
+/** The payout the settle will make, for the result screen. */
+// Score = ADA + each token sold all at once to the duel's pool for it (fee and price impact), as the settle computes it.
+export interface PoolPrice { pool: string; token: string; reserveAda: bigint; reserveToken: bigint; feeNum: bigint; utxo: UTxO }
+export function readPrices(fetcher: IFetcher, pools: string[]): Promise<PoolPrice[]>;
+export function scoreOf(value: Asset[], prices: PoolPrice[]): bigint;
+export interface SettlePreview { outcome: Side | "tie"; scoreA: bigint; scoreB: bigint; a: bigint; b: bigint; fee: bigint } // a/b: lovelace; the winner also gets every token
+export function previewSettle(duel: DuelView, prices?: PoolPrice[]): SettlePreview;  // without prices, tokens count 0
+```
+
+Signing: `signers` lists every key hash the tx needs. For a trade, that's the agent key and the collateral key (the house). The caller signs with each (`MeshWallet.signTx(txHex, true)` for the partial signatures) and submits.
+
+
+## Change, 11 Dec 2026: arena v2 (scoring)
+
+- **Score.** A bot's score is its ADA plus its tokens' worth sold to the duel's pools, read by reference at the settle.
+- **Payout.** The winner takes both bots, tokens included, less `feeBps` of the ADA. A tie refunds each side its own bot.
+- **Grace.** After the bell, `graceMs` in which a bot may cancel orders and merge fills, but place none. The settle opens at bell + `graceMs`.
+- **Pools.** They live in the duel datum (`pools`, field 13; `grace` is field 14). The pools rule reads them there, and its own settings are unused.
+- **Defaults.** `stretchMs` 0; `maxTxFee` 1.2 tADA, since a trade with orders costs about 0.81.
+- **Runner.** At the cutoff, cancel any unfilled order, then merge, using the grace if needed.
