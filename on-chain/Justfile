@@ -1,5 +1,5 @@
 # On-chain component (Aiken)
-# Part of mandate
+# Part of Bot Brawl
 
 build:
     @aiken build --trace-level compact

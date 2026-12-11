@@ -6,7 +6,7 @@ import {
 } from "@meshsdk/core";
 import {
   type AccountDefinition,
-  type DraftMandate,
+  type DraftRules,
   type SetupPlan,
   closeParts,
   compileDraft,
@@ -18,11 +18,11 @@ import {
   restoreParts,
   revokeParts,
   rulesFromJson,
-} from "mandate-off-chain";
+} from "bot-brawl-off-chain";
 
 // The owner's transactions are built here in the browser, signed by the
 // owner's wallet, and read the chain through Koios's public API: none of it
-// goes through the Mandate server, so the owner can revoke and exit while
+// goes through the Bot Brawl server, so the owner can revoke and exit while
 // that server is down.
 
 export const NETWORK = "preprod" as const;
@@ -36,7 +36,9 @@ export const explorerTx = (hash: string) => `https://preprod.cardanoscan.io/tran
 export const explorerAddr = (addr: string) => `https://preprod.cardanoscan.io/address/${addr}`;
 
 /** Account definitions, kept in this browser: enough to rebuild the account and exit without any server. */
-const KEY = "mandate.accounts.v1";
+const KEY = "brawl.accounts.v1";
+/** Where this browser kept them before the rename: still read, so no one loses their way out. */
+const OLD_KEY = "mandate.accounts.v1";
 export interface SavedAccount {
   id: string;
   name: string;
@@ -45,7 +47,7 @@ export interface SavedAccount {
 }
 export function savedAccounts(): SavedAccount[] {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY) ?? "[]");
   } catch {
     return [];
   }
@@ -76,7 +78,7 @@ export interface Progress {
 export async function setUpAccount(p: {
   wallet: BrowserWallet;
   address: string;
-  draft: DraftMandate;
+  draft: DraftRules;
   fundAda: number;
   agent: { pkh: string; address: string };
   onProgress: (pr: Progress) => void;

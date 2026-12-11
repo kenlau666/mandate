@@ -38,11 +38,11 @@ export function validatorCode(suffix: string, blueprint = bundledBlueprint): str
   return found.compiledCode;
 }
 
-/** The blueprint titles of every script a Mandate account uses. */
+/** The blueprint titles of every script a bot uses. */
 export const TITLES = {
   smartWallet: "smart_wallet.smart_wallet.spend",
   settings: "settings.settings.spend",
-  /** Mandate's own: the library's daily limit, minus Minswap order deposits. */
+  /** Our own: the library's daily limit, minus Minswap order deposits. */
   budget: "budget.budget.withdraw",
   /** The library's daily limit, vendored unchanged (kept to prove it is unchanged). */
   libraryBudget: "lovelace_spending_period_limit.lovelace_spending_period_limit.withdraw",
@@ -52,6 +52,8 @@ export const TITLES = {
   revoked: "revoked.revoked.withdraw",
   inbox: "inbox.inbox.spend",
   refs: "refs.refs.spend",
+  /** Bot Brawl: holds two bots' stakes until the bell, then pays the winner. */
+  duel: "duel.duel.spend",
 } as const;
 
 export type ScriptName = keyof typeof TITLES;

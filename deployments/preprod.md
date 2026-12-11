@@ -1,6 +1,6 @@
 # Preprod deployment
 
-Every Mandate account deploys its own instances of the validators: each is
+Every bot deploys its own instances of the validators: each is
 parameterised by the account's one-shot seeds, owner and rules. So there is no
 single global address; this file lists the demo account's.
 
@@ -18,7 +18,7 @@ used the public test phrase "summer" ×24 as the owner, so anyone can revoke
 or exit this account; it is a test account, not a vault. Its definition is
 [preprod-account.json](preprod-account.json).
 
-The mandate, drafted by the model from: *"Buy MIN for me when it's cheap: at
+The bot's rules, drafted by the model from: *"Buy MIN for me when it's cheap: at
 most 30 ADA a day, never pay more than 0.0125 ADA per MIN, no more than 15 ADA
 per order. Stop after two weeks."* That gives a 30 ADA daily budget, ADA/MIN
 only, at most 15 ADA per order, a floor of 80 MIN per ADA, and 14 days.
@@ -52,3 +52,26 @@ only, at most 15 ADA per order, a floor of 80 MIN per ADA, and 14 days.
 All seven attacks, signed with the agent's real key, were refused by the
 scripts with their expected codes: `E_PAYEE`, `E_BUDGET`, `E_MINRECV`,
 `E_RECEIVER`, `E_CANCEL`, `E_CAP`, `E_POOL`.
+
+## Bot Brawl: the first duel (11 Dec 2026)
+
+Run with `off-chain/scripts/duel-preprod.ts`, between two test players with a
+25 tADA stake each and a 4-minute duel. Each bot is a ContractsLibrary smart wallet whose
+wallet admin is this duel's script, so neither stake could leave before the bell.
+
+| | |
+|---|---|
+| duel script (mint, spend, withdraw, publish) | `6eb650360d1141219d3d81bfbb82bed560c0cc96d932f85fff299a7e` |
+| thread token | `DUEL` (`4455454c`) under the same policy |
+
+| Step | Transaction |
+|---|---|
+| D0 · register the duel's credential | [`fa819a7a…`](https://preprod.cardanoscan.io/transaction/fa819a7aa2f8cd7d6150958d7b95d3fe3a3bdc4736d81e2e5a15cd75dedaf79b) |
+| D1 · open: A's bot created with 25 tADA, DUEL minted | [`e571745e…`](https://preprod.cardanoscan.io/transaction/e571745e951af9cc7acec97e11adb1d533ca814e570bcf0077bbaf690ff3db95) |
+| D2 · join: B's bot created with 25 tADA, signed by both; bell 07:55:52 UTC | [`04df861b…`](https://preprod.cardanoscan.io/transaction/04df861bb7d30570afc3f0a19a90a069218fd25c89b5d2927a53cee5569cc760) |
+| D3 · A's agent: Minswap order, 10 ADA → MIN | [`e5288c58…`](https://preprod.cardanoscan.io/transaction/e5288c58a11fcf16374d29427178d267dd7f1a18e1577523b220e6cbe0e492d1) |
+| D4 · settle by B: A 10.30, B 25 tADA → B wins 34.2435 tADA, fee 1.059077 tADA | [`3fc41390…`](https://preprod.cardanoscan.io/transaction/3fc4139060c03c4ed409c346fafddb51994f97ddaaf1e443b55b764ee2ff23db) |
+
+Mid-duel, A tried to close their own bot and take the stake back; the duel
+script refused it with `E_ADMIN`. Each player's setup also published its bot's
+reference scripts (A: `021b600a…`, `67f2e686…`; B: `42cba2cc…`, `95739246…`).

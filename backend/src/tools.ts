@@ -9,14 +9,14 @@ import type { Store } from "./store.js";
  */
 export const TOOL_SPECS = [
   {
-    name: "get_mandate",
+    name: "get_rules",
     description:
       "Read the account: balance, what is left of today's budget, the pools the agent may trade on with their limits, allowed payees, expiry, and whether the owner revoked the agent.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "quote_swap",
-    description: "Price a swap of ADA into a token on an allowed pool, and check it against the mandate's price floor and per-order cap. Sends nothing.",
+    description: "Price a swap of ADA into a token on an allowed pool, and check it against the bot's price floor and per-order cap. Sends nothing.",
     parameters: {
       type: "object",
       properties: {
@@ -84,7 +84,7 @@ export async function callTool(svc: AgentService, store: Store, accountId: strin
     return v;
   };
   switch (name) {
-    case "get_mandate": {
+    case "get_rules": {
       const s = await svc.status(accountId);
       const l = await svc.load(accountId);
       return {

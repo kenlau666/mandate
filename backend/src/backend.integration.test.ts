@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { MeshWallet, type UTxO, YaciProvider, applyParamsToScript, deserializeAddress, resolveScriptHash, serializePlutusScript } from "@meshsdk/core";
-import { TITLES, hasBundledBlueprint, planSetup, validatorCode, type MandateRules } from "mandate-off-chain";
+import { TITLES, hasBundledBlueprint, planSetup, validatorCode, type BotRules } from "bot-brawl-off-chain";
 import { describe, expect, it } from "vitest";
 
 import { createApp } from "./app.js";
@@ -41,13 +41,13 @@ async function utxosAt(provider: YaciProvider, address: string, atLeast: number)
 }
 
 (canRun ? describe : describe.skip)("backend on a Yaci devnet", () => {
-  it("serves an owner and runs the agent within the mandate", async () => {
+  it("serves an owner and runs the agent within the rules", async () => {
     process.env.YACI_ADMIN_URL = adminUrl;
     const chain = await connectChain();
     expect(chain.via).toBe("devnet");
     const provider = chain.provider as YaciProvider;
-    const store = new Store(mkdtempSync(join(tmpdir(), "mandate-it-")));
-    const { app } = createApp(chain, store, new Keystore("test-secret", mkdtempSync(join(tmpdir(), "mandate-ks-"))));
+    const store = new Store(mkdtempSync(join(tmpdir(), "brawl-it-")));
+    const { app } = createApp(chain, store, new Keystore("test-secret", mkdtempSync(join(tmpdir(), "brawl-ks-"))));
 
     let cookie = "";
     const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
@@ -79,7 +79,7 @@ async function utxosAt(provider: YaciProvider, address: string, atLeast: number)
 
     // There is no Minswap on a devnet: refs(owner) stands in for the order address.
     const standIn = { code: applyParamsToScript(validatorCode(TITLES.refs), [owner.pkh], "Mesh"), version: "V3" as const };
-    const rules: MandateRules = {
+    const rules: BotRules = {
       dailyBudgetLovelace: 100n * ADA,
       maxTxFeeLovelace: 2n * ADA,
       payees: [payee.address],
@@ -121,7 +121,7 @@ async function utxosAt(provider: YaciProvider, address: string, atLeast: number)
     expect(id).toBe(plan.account.wallet.hash);
 
     const tool = (name: string, args: unknown = {}) => call("POST", `/api/accounts/${id}/tools/${name}`, args).then((r) => r.body);
-    const m = await tool("get_mandate");
+    const m = await tool("get_rules");
     expect(m.state).toBe("active");
     expect(m.balanceAda).toBe(300);
     expect(m.budget.leftTodayAda).toBe(100);
@@ -144,8 +144,8 @@ async function utxosAt(provider: YaciProvider, address: string, atLeast: number)
 
     // An MCP client with a token reads the same account; without one it cannot.
     const { token } = (await call("POST", `/api/accounts/${id}/tokens`)).body;
-    expect((await call("POST", "/api/tools/get_mandate", {}, { authorization: "Bearer nope" })).status).toBe(401);
-    const viaMcp = await call("POST", "/api/tools/get_mandate", {}, { authorization: `Bearer ${token}` });
+    expect((await call("POST", "/api/tools/get_rules", {}, { authorization: "Bearer nope" })).status).toBe(401);
+    const viaMcp = await call("POST", "/api/tools/get_rules", {}, { authorization: `Bearer ${token}` });
     expect(viaMcp.body.budget.spentTodayAda).toBeGreaterThan(3 + 20);
 
     const detail = (await call("GET", `/api/accounts/${id}`)).body;

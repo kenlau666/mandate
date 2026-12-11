@@ -1,5 +1,5 @@
 //// Bot Brawl duel: holds two bots' stakes until the bell, then pays the
-//// winner. Each bot is a Mandate smart wallet whose `admin` is this script's
+//// winner. Each bot is a ContractsLibrary smart wallet whose `admin` is this script's
 //// credential, so creating a bot wallet, changing its rules and closing it all
 //// need this script to run (withdraw-0). It approves those only alongside its
 //// own duel UTxO: when the duel opens, when a friend joins, at the settle and
@@ -8,8 +8,8 @@
 ////
 //// One script instance per duel, made unique by a one-shot seed. Its
 //// credential must be registered (a separate transaction before `Open`) so
-//// that its withdraw-0 can run. See `lib/mandate/duel_rules.ak` for the types,
-//// the payout math and the trace codes, and `spec/mandate.md` for the flow.
+//// that its withdraw-0 can run. See `lib/brawl/duel_rules.ak` for the types,
+//// the payout math and the trace codes, and `spec/bot-brawl.md` for the flow.
 
 use aiken/collection/dict
 use aiken/collection/list
@@ -19,12 +19,12 @@ use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction, find_input,
 }
-use mandate/duel_rules.{
+use brawl/duel_rules.{
   Cancel, DuelAction, DuelDatum, DuelMint, End, Join, Open, Player, Settle,
   bot_lovelace, bps, lower_bound, max_join_window, paid_to, payouts, thread_name,
   upper_bound,
 }
-use mandate/guard.{rule}
+use brawl/guard.{rule}
 
 validator duel(seed: OutputReference, wallet_token_name: AssetName) {
   mint(redeemer: DuelMint, own_policy: PolicyId, self: Transaction) {

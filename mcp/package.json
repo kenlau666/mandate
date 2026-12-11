@@ -1,10 +1,10 @@
 {
-  "name": "mandate-mcp",
+  "name": "bot-brawl-mcp",
   "version": "0.0.0",
   "private": true,
-  "description": "MCP server for a Mandate account: lets Claude Code, Codex or any MCP client use the account's agent tools, inside its on-chain rules",
+  "description": "MCP server for a bot: lets Claude Code, Codex or any MCP client use the account's agent tools, inside its on-chain rules",
   "type": "module",
-  "bin": { "mandate-mcp": "dist/index.js" },
+  "bin": { "bot-brawl-mcp": "dist/index.js" },
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AccountView } from "./AccountView";
 import { type AccountStatus, type Status, api } from "./api";
 import { ada, errorMessage, short } from "./format";
-import { NewMandate } from "./NewMandate";
+import { NewBot } from "./NewBot";
 import { type Connected, connect, walletsInstalled } from "./owner";
 import { Rescue } from "./Rescue";
 
@@ -51,7 +51,7 @@ export function App() {
         <button className="brand" onClick={() => setView({ name: "home" })}>
           <span className="seal">M</span>
           <span>
-            <b>Mandate</b>
+            <b>Bot Brawl</b>
             <small>rules your agent cannot break</small>
           </span>
         </button>
@@ -86,7 +86,7 @@ export function App() {
       {error && <div className="banner error">{error}</div>}
       {down && (
         <div className="banner">
-          The Mandate server is not reachable. That is fine: your accounts live on-chain, and this page can still revoke the agent or
+          The Bot Brawl server is not reachable. That is fine: your accounts live on-chain, and this page can still revoke the agent or
           exit with everything, talking to the chain directly.
         </div>
       )}
@@ -95,7 +95,7 @@ export function App() {
         {down || view.name === "rescue" ? (
           <Rescue wallet={wallet} onBack={down ? undefined : () => setView({ name: "home" })} />
         ) : view.name === "new" && wallet && me ? (
-          <NewMandate wallet={wallet} llmReady={status !== null && status.llm.ready} onCreated={(id) => setView({ name: "account", id })} onCancel={() => setView({ name: "home" })} />
+          <NewBot wallet={wallet} llmReady={status !== null && status.llm.ready} onCreated={(id) => setView({ name: "account", id })} onCancel={() => setView({ name: "home" })} />
         ) : view.name === "account" && me ? (
           <AccountView id={view.id} wallet={wallet} llmReady={status !== null && status.llm.ready} onBack={() => setView({ name: "home" })} />
         ) : (
@@ -175,16 +175,16 @@ function Home(p: {
   return (
     <section>
       <div className="row between">
-        <h2>Your mandates</h2>
+        <h2>Your bots</h2>
         <button className="btn primary" disabled={!p.wallet} onClick={() => p.go({ name: "new" })} title={p.wallet ? "" : "Connect your wallet first"}>
-          Write a new mandate
+          Build a new bot
         </button>
       </div>
-      {!p.wallet && <p className="muted">Connect your wallet to create a mandate or sign for one.</p>}
+      {!p.wallet && <p className="muted">Connect your wallet to build a bot or sign for one.</p>}
       {accounts === null ? (
         <p className="muted">Loading…</p>
       ) : accounts.length === 0 ? (
-        <div className="empty">No mandate yet. Write your first one: it takes a sentence and three signatures.</div>
+        <div className="empty">No bot yet. Build your first one: it takes a sentence and three signatures.</div>
       ) : (
         <div className="cards">
           {accounts.map((a) => (

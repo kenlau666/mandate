@@ -6,7 +6,7 @@
 # (it is installed as a copy, so there is one @meshsdk/core).
 _install:
     @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
-    @if [ -d ../off-chain/dist ]; then rm -rf node_modules/mandate-off-chain/dist && cp -R ../off-chain/dist node_modules/mandate-off-chain/dist; fi
+    @if [ -d ../off-chain/dist ]; then rm -rf node_modules/bot-brawl-off-chain/dist && cp -R ../off-chain/dist node_modules/bot-brawl-off-chain/dist; fi
 
 build: _install
     @npm run --silent build
@@ -24,7 +24,9 @@ clean:
 # Deploy to Google Cloud Run, scaled to zero, one instance at most, with the
 # store on a Cloud Storage bucket mounted at /data. Needs gcloud logged in
 # with a project set. Secrets come from ../.env.local (never from the image).
-#   just -f backend/Justfile deploy <web-origin>   e.g. https://mandate.vercel.app
+#   just -f backend/Justfile deploy <web-origin>   e.g. https://mandate-chi-coral.vercel.app
+# The service and bucket keep their original names: renaming them would change
+# the backend's URL and leave the stored agent keys behind.
 deploy web_origin region="us-central1" service="mandate-backend":
     #!/usr/bin/env bash
     set -euo pipefail

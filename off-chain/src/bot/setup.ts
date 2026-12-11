@@ -12,7 +12,7 @@ import {
 import { type Account, deriveAccount } from "./account.js";
 import { type RefIndex } from "./chain.js";
 import { type Bag, createParts, publishRefsParts } from "./txs.js";
-import { type AccountDefinition, type MandateRules, rulesToJson } from "./types.js";
+import { type AccountDefinition, type BotRules, rulesToJson } from "./types.js";
 
 export interface SetupStep {
   label: "seeds" | "publish-1" | "publish-2" | "create";
@@ -47,7 +47,7 @@ export async function planSetup(p: {
   ownerUtxos: UTxO[];
   agentPkh: string;
   agentAddress: string;
-  rules: MandateRules;
+  rules: BotRules;
   fund: Bag;
   network: AccountDefinition["network"];
   networkId: 0 | 1;
@@ -107,7 +107,7 @@ export async function planSetup(p: {
     createParts({ account, settingsSeed, walletSeed, refs, fund: p.fund, agentAddress: p.agentAddress, agentGasLovelace: p.agentGasLovelace }),
     { payer: p.payer, after: after(), knownUtxos: [settingsSeed, walletSeed] },
   );
-  steps.push({ label: "create", title: "Create the account: sign the mandate, fund it, give the agent 5 ADA for fees", built: create });
+  steps.push({ label: "create", title: "Create the account: sign the rules, fund it, give the agent 5 ADA for fees", built: create });
 
   return {
     account,

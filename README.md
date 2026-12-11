@@ -1,12 +1,12 @@
-# Mandate
+# Bot Brawl
 
-**Give an AI agent a budget, not your keys.**
+**Build an AI trading bot, stake test ADA, and duel a friend's bot. The chain referees.**
 
-You say in plain words what an agent may do with your money, for example *"buy MIN when it's cheap: at most 30 ADA a day, never above 0.0125 ADA per MIN, for two weeks"*. Mandate drafts the rules from your words and shows you each one. You sign once, and the rules live on Cardano, in a smart wallet that holds the funds. From then on:
+Each player describes their bot in plain words, for example *"buy MIN when it's cheap, at most 15 ADA an order, never above 0.0125 ADA per MIN"*. The words become rules that live on Cardano, in a smart wallet that holds the bot's stake. Then two bots duel:
 
-- the agent trades and pays on its own, **inside** the rules;
-- anything **outside** them fails on-chain, even if the agent's key is stolen, and the failure names the rule (`E_BUDGET`, `E_MINRECV`…);
-- you can **revoke** the agent or **exit** with everything at any time, **with our server switched off**.
+- both stakes are **locked by the duel script** until the bell: neither player can pull theirs out mid-fight;
+- each bot's agent trades **inside its own rules**: anything outside them fails on-chain and names the rule (`E_BUDGET`, `E_MINRECV`…);
+- at the bell, **the bot holding more ADA takes both wallets**, minus a 3% fee. Within 0.5% it's a tie and both get their stake back. Either player can settle **with our server switched off**.
 
 Built for the Cardano DevX Hackathon on [cardano-init](https://github.com/input-output-hk/cardano-init) (Aiken, MeshJS, Yaci DevKit), and on IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) smart wallet.
 
@@ -23,14 +23,14 @@ just frontend                # builds everything, then serves http://localhost:5
 
 You need [`just`](https://just.systems), Node 22, [Aiken](https://aiken-lang.org) 1.1.24, a CIP-30 browser wallet (Eternl, Lace…) on **preprod**, and some test ADA ([faucet](https://docs.cardano.org/cardano-testnets/tools/faucet)). With nothing in `.env.local` the app still runs: it reads the chain through Koios's public API, and you fill in the rules yourself instead of having them drafted.
 
-The walk-through:
+The web app builds and runs one bot (the duel screens are next; the first duel ran from a script, below):
 
 1. **Connect and sign in.** Your wallet signs a one-time message; no password, no account.
-2. **Write a mandate** in your words. The drafter fills in the rules. Each row is coloured by where it came from: your words, the drafter's choice, or your edit. Hard limits clamp anything unreasonable.
+2. **Describe your bot** in your words. The drafter fills in the rules. Each row is coloured by where it came from: your words, the drafter's choice, or your edit. Hard limits clamp anything unreasonable.
 3. **Sign.** Your wallet signs three or four transactions in a row: it publishes the account's scripts once (so every agent transaction stays small), then creates the account, funds it, and gives the agent 5 ADA for collateral.
 4. **Let it work.** Chat with the agent, or press its tool buttons. Every move appears in the activity feed with a link to the explorer.
 5. **Try to break it.** Seven attacks, each signed with the agent's real key the way a thief would sign them: drain to the agent's address, overspend the day, sell at any price, send the proceeds elsewhere, make the order cancellable by the agent, oversize an order, use an unlisted pool. Each fails in the account's scripts with its own code.
-6. **Revoke, then exit.** Stop the backend (`Ctrl-C`) and open *exit without the server*. The page reads your account from the chain and your wallet signs the exit. Everything comes back, deposits included.
+6. **Revoke, then exit.** Stop the backend (`Ctrl-C`) and open *exit without the server*. The page reads your account from the chain and your wallet signs the exit. Everything comes back, deposits included. (A bot in a duel can't exit before the bell: its wallet answers to the duel script.)
 
 ## How it works
 
@@ -59,26 +59,42 @@ The walk-through:
    └── LLM (any OpenAI-compatible endpoint) with the same tools
 ```
 
-- **The account is a ContractsLibrary smart wallet.** The owner is its admin: only the owner can change its spenders or close it. The agent's key is the one member who may spend, and each spend must pass every spender script listed in the wallet's datum. The library scripts are vendored byte-identical; a unit test checks their hashes against IOG's npm package.
-- **Our order guard** reads each Minswap V2 order the agent places. Only allowed pools in the allowed direction, at most the per-order cap, at least the price floor, a batcher fee within its cap, the owner as the only canceller, and the proceeds and refunds paid to the account's inbox. It also checks that the transaction ends before the mandate expires.
+- **A bot is a ContractsLibrary smart wallet.** The owner is its admin: only the owner can change its spenders or close it. The agent's key is the one member who may spend, and each spend must pass every spender script listed in the wallet's datum. The library scripts are vendored byte-identical; a unit test checks their hashes against IOG's npm package.
+- **Our order guard** reads each Minswap V2 order the agent places. Only allowed pools in the allowed direction, at most the per-order cap, at least the price floor, a batcher fee within its cap, the owner as the only canceller, and the proceeds and refunds paid to the account's inbox. It also checks that the transaction ends before the bot's rules expire.
 - **Revoking** adds the `revoked` script to the spenders. It always fails, so every agent spend fails with `E_REVOKED` until the owner restores. **Exit** closes the wallet, burns its NFT, deregisters the scripts, and returns the funds, the inbox, and the reference-script deposits to the owner.
-- **Each account has its own scripts**, parameterised by one-shot seeds. One account's agent can never touch another's.
+- **Each bot has its own scripts**, parameterised by one-shot seeds. One bot's agent can never touch another's.
 - **The agent never holds funds.** It pays fees out of the account, so fees count against the day's budget, and it keeps only its 5 ADA collateral.
 
-The full statement of actors, transactions, rules and invariants is in [spec/mandate.md](spec/mandate.md).
+### The duel
+
+```
+ player A ──signs──▶ open  (A's bot created, stake locked, DUEL token minted)
+ player B ──signs──▶ join  (B's bot created, A co-signs, the clock starts)
+                        │   both agents trade, each inside its own rules
+                        ▼
+ A or B   ──signs──▶ settle after the bell: both wallets closed,
+                     more ADA wins both − 3%, a tie within 0.5% refunds
+```
+
+- **The duel script is each bot's admin.** The library lets a wallet's admin be a script; creating, changing or closing the wallet then needs that script to agree, and the duel script agrees only at open, join, settle and cancel. Mid-duel, a player who tries to close their own bot is refused with `E_ADMIN`.
+- **No oracle.** The final stretch is sell-only, so at the bell each wallet's value is its ADA. Tokens still held count as zero.
+- **Both players sign the join.** The chain can't read a wallet's rules from its hash, so each side checks the other's bot before the stakes lock.
+- **One duel, one script.** The duel script is parameterised by a one-shot seed; its `DUEL` token marks the one genuine duel UTxO.
+
+The full statement of actors, transactions, rules and invariants is in [spec/bot-brawl.md](spec/bot-brawl.md).
 
 ## The agent and its model
 
-The in-app agent is an LLM with six tools: `get_mandate`, `quote_swap`, `swap`, `pay`, `collect_proceeds` and `get_activity`. Any OpenAI-compatible endpoint works (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`): the Modal deployment in [llm/](llm/README.md), a hosted API, or a local Ollama. The same model drafts mandates from your words, as JSON, which hard bounds then clamp.
+The in-app agent is an LLM with six tools: `get_rules`, `quote_swap`, `swap`, `pay`, `collect_proceeds` and `get_activity`. Any OpenAI-compatible endpoint works (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`): the Modal deployment in [llm/](llm/README.md), a hosted API, or a local Ollama. The same model drafts a bot's rules from your words, as JSON, which hard bounds then clamp.
 
 A tool only builds a transaction. Whether it goes through is up to the account's scripts, so a confused or hostile model can do no more than a stolen key can.
 
 ### Use your own agent (MCP)
 
-On an account's page, *Create a token*, then add the MCP server to Claude Code:
+On a bot's page, *Create a token*, then add the MCP server to Claude Code:
 
 ```bash
-claude mcp add mandate -e MANDATE_URL=http://localhost:5173 -e MANDATE_TOKEN=<token> -- node <this repo>/mcp/dist/index.js
+claude mcp add bot-brawl -e BRAWL_URL=http://localhost:5173 -e BRAWL_TOKEN=<token> -- node <this repo>/mcp/dist/index.js
 ```
 
 Codex and other MCP clients take the same command and environment. The client gets the same six tools and the same limits.
@@ -87,8 +103,8 @@ Codex and other MCP clients take the same command and environment. The client ge
 
 | Directory | What | Commands |
 |---|---|---|
-| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and our `order_guard`, `revoked`, `inbox`, `refs`. 28 tests | `just build-on-chain`, `just test-on-chain` |
-| [`off-chain/`](off-chain/) | MeshJS library, browser-safe: derive an account's scripts, build every transaction, read state, explain rejections, Minswap datums and pool reads | `just build-off-chain`, `just test-off-chain` |
+| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and ours in `brawl/`: `budget`, `order_guard`, `revoked`, `inbox`, `refs` and the `duel`. 81 tests | `just build-on-chain`, `just test-on-chain` |
+| [`off-chain/`](off-chain/) | MeshJS library, browser-safe: derive a bot's scripts, build every transaction for bots and duels, read state, explain rejections, Minswap datums and pool reads. `scripts/duel-preprod.ts` runs a whole duel on preprod | `just build-off-chain`, `just test-off-chain` |
 | [`backend/`](backend/) | Node (Hono): wallet sign-in, encrypted agent keys, the agent's actions, attacks, the LLM loop, the activity feed, the MCP tool endpoint | `just test-backend` |
 | [`web/`](web/) | React + Vite: drafting, setup, the account page, owner controls, the server-off exit | `just build-web` |
 | [`mcp/`](mcp/) | stdio MCP server over the backend's tools | `just test-mcp` |
@@ -98,7 +114,7 @@ Codex and other MCP clients take the same command and environment. The client ge
 
 `just build` builds everything. `just test` runs the Aiken tests and the unit tests, then starts a local devnet and runs the end-to-end tests on it:
 
-- **off-chain:** the whole life of an account, with six attacks.
+- **off-chain:** the whole life of a bot, with six attacks.
 - **backend:** through its HTTP API: sign-in, chained setup, registration, pay, swap, all seven attacks, and an MCP token.
 
 `just clean` removes the build output.
@@ -112,7 +128,16 @@ Codex and other MCP clients take the same command and environment. The client ge
 | Minswap V2 LP policy | `d6aae2059baee188f74917493cf7637e679cd219bdfbbf4dcbeb1d0b` |
 | Pools the drafter offers | ADA/MIN, ADA/tUSDM |
 
-Every account deploys its own instances of the validators, so their addresses and policy IDs are per account. The demo account's are listed in [deployments/preprod.md](deployments/preprod.md).
+Every bot deploys its own instances of the validators, and every duel its own duel script, so their addresses and policy IDs are per bot and per duel. The demo bot's, and the first duel's transactions, are listed in [deployments/preprod.md](deployments/preprod.md).
+
+To run a duel yourself between two test players (needs `DEMETER_API_KEY` in `.env.local`):
+
+```bash
+cd off-chain
+npx tsx scripts/duel-preprod.ts setup    # fund B; A opens; B joins (the clock starts)
+npx tsx scripts/duel-preprod.ts trade    # A's agent places a Minswap order
+npx tsx scripts/duel-preprod.ts settle   # after the bell
+```
 
 ## Deploying
 
@@ -132,7 +157,8 @@ The backend recipe builds the image with Cloud Build. It keeps the store and the
 ## Limits, honestly
 
 - This is a preprod demo, not audited. The agent keys sit encrypted on the backend's disk.
-- Only buying with ADA on Minswap V2 is supported so far. Stop-loss orders, ladders and staking are next.
+- Only buying with ADA on Minswap V2 is supported so far. The duel's sell-only final stretch and trading cutoff are not on-chain yet; the runner will enforce them first.
+- A Minswap order still open at the bell isn't counted by the settle, nor is a fill still waiting in a bot's inbox.
 - The drafter can misread you. That is why every rule is shown, coloured by its origin, before you sign, and why the chain, not the model, enforces them.
 
 ## License

@@ -1,4 +1,4 @@
-import type { AccountDefinition, DraftMandate, RulesJson } from "mandate-off-chain";
+import type { AccountDefinition, DraftRules, RulesJson } from "bot-brawl-off-chain";
 
 export class ApiError extends Error {
   constructor(
@@ -11,7 +11,7 @@ export class ApiError extends Error {
 
 /** The backend: same origin in development (Vite's proxy), else VITE_API_URL. */
 export const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "");
-const SESSION_KEY = "mandate.session";
+const SESSION_KEY = "brawl.session";
 export const session = {
   get: () => sessionStorage.getItem(SESSION_KEY) ?? "",
   set: (t: string) => sessionStorage.setItem(SESSION_KEY, t),
@@ -31,14 +31,14 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError("The Mandate server is not reachable.", 0);
+    throw new ApiError("The Bot Brawl server is not reachable.", 0);
   }
   const text = await res.text();
   let data: any;
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
-    throw new ApiError(res.status >= 500 ? "The Mandate server is not reachable." : text.slice(0, 200), res.status);
+    throw new ApiError(res.status >= 500 ? "The Bot Brawl server is not reachable." : text.slice(0, 200), res.status);
   }
   if (!res.ok) throw new ApiError(data?.error ?? res.statusText, res.status);
   return data as T;
@@ -110,7 +110,7 @@ export const api = {
   },
   logout: () => req("POST", "/api/auth/logout").finally(session.clear),
   draft: (intent: string) =>
-    req<{ draft: DraftMandate; issues: string[]; prices: Record<string, number | null> }>("POST", "/api/draft", { intent }),
+    req<{ draft: DraftRules; issues: string[]; prices: Record<string, number | null> }>("POST", "/api/draft", { intent }),
   newAgent: () => req<{ id: string; pkh: string; address: string }>("POST", "/api/agents"),
   register: (body: { agentId: string; name: string; intent: string; payees: { label: string; address: string }[]; definition: AccountDefinition }) =>
     req<{ id: string }>("POST", "/api/accounts", body),

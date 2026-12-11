@@ -1,6 +1,6 @@
 //// Bot Brawl duel: the types and the settle math of the `duel` validator.
 ////
-//// Two bots, each a Mandate smart wallet whose admin is the duel script,
+//// Two bots, each a ContractsLibrary smart wallet whose admin is the duel script,
 //// trade for a fixed time. At the bell the bot holding more ADA takes both
 //// wallets, minus a fee. Both stakes start equal, so comparing balances is
 //// comparing returns, and "both lost: the smaller loss wins" needs no rule of

@@ -1,16 +1,16 @@
-//// The Mandate order guard: the rules an agent's trades must follow, checked
+//// The order guard: the rules an agent's trades must follow, checked
 //// on every wallet spend. Each failed rule leaves a short trace code (built
 //// with `--trace-level compact`) so a rejected transaction says why.
 ////
 //// | Code        | Meaning                                                    |
 //// |-------------|------------------------------------------------------------|
-//// | E_EXPIRED   | the spend is not bounded to end before the mandate expires |
+//// | E_EXPIRED   | the spend does not end before the bot's rules expire       |
 //// | E_ORDER     | an order output is not a swap-exact-in order we can read   |
 //// | E_CANCEL    | the order could be cancelled by someone other than owner   |
 //// | E_RECEIVER  | the swap's proceeds or refund would not come home          |
-//// | E_POOL      | the pool or swap direction is not one the mandate allows   |
+//// | E_POOL      | the pool or swap direction is not in the bot's rules       |
 //// | E_CAP       | the order sells more than the per-order cap                |
-//// | E_MINRECV   | the order accepts a price below the mandate's floor        |
+//// | E_MINRECV   | the order accepts a price below the bot's price floor      |
 //// | E_FEE       | the order lets the batcher take more than the fee cap      |
 
 use aiken/collection/list
@@ -18,7 +18,7 @@ use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use aiken/interval.{Finite}
 use cardano/address.{Address, Script}
 use cardano/transaction.{InlineDatum, Output, Transaction}
-use mandate/minswap.{
+use brawl/minswap.{
   EODNoDatum, LpAsset, OAMSignature, OrderDatum, SAOSpecificAmount, SwapExactIn,
   SwapExactInStep,
 }
@@ -35,7 +35,7 @@ pub type PoolRule {
   min_out_den: Int,
 }
 
-/// The trading half of a mandate. It is a parameter of the guard script, so
+/// The trading half of a bot's rules. It is a parameter of the guard script, so
 /// changing it means swapping the script (one owner-signed update).
 pub type GuardRules {
   /// The Minswap V2 order validator's hash.

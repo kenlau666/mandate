@@ -1,4 +1,4 @@
-//// Mandate inbox: where swap proceeds and refunds land. A smart wallet only
+//// The bot inbox: where swap proceeds and refunds land. A smart wallet only
 //// accepts outputs that carry its NFT, so a DEX batcher cannot pay into the
 //// wallet directly; it pays here instead. Anyone may sweep the inbox, but only
 //// into the wallet (a `Deposit` that grows the wallet by at least everything

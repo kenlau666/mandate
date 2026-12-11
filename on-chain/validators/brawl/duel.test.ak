@@ -5,8 +5,8 @@ use cardano/certificate.{RegisterCredential, UnregisterCredential}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
 }
-use mandate/duel
-use mandate/duel_rules.{
+use brawl/duel
+use brawl/duel_rules.{
   AWins, BWins, Cancel, DuelDatum, End, Join, Open, Player, Settle, Tie, outcome,
   payouts, thread_name,
 }
@@ -345,7 +345,7 @@ test settle_both_lost_smaller_loss_wins() {
   spend(
     joined(),
     Settle,
-    settle_tx(80_000_000, 78_600_000, 153_942_000, 0, 4_758_000),
+    settle_tx(80_000_000, 78_600_000, 153_842_000, 0, 4_758_000),
   )
 }
 

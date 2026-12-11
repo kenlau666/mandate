@@ -1,6 +1,6 @@
 //// The on-chain data layout of a Minswap V2 order, as the Minswap V2 order
 //// validator reads it (constructor order matters, field names are ours).
-//// Only what the Mandate order guard inspects is typed; the rest stays `Data`.
+//// Only what the order guard inspects is typed; the rest stays `Data`.
 
 use cardano/address.{Address}
 use cardano/assets.{AssetName, PolicyId}

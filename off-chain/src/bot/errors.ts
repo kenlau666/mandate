@@ -1,7 +1,7 @@
 import type { Account } from "./account.js";
 
 /**
- * Why a transaction was rejected, in the Mandate's own words. Our scripts leave
+ * Why a transaction was rejected, in plain words. Our scripts leave
  * a trace code; the library scripts leave none, so a failure there is named by
  * the script whose redeemer failed.
  */
@@ -13,18 +13,18 @@ export interface Rejection {
 }
 
 const MESSAGES: Record<string, string> = {
-  E_EXPIRED: "The mandate has expired, or the transaction is not bounded before its end.",
-  E_ORDER: "The order is not a swap the mandate can read and allow.",
+  E_EXPIRED: "The bot's rules have expired, or the transaction is not bounded before its end.",
+  E_ORDER: "The order is not a swap the bot's rules can read and allow.",
   E_CANCEL: "Someone other than the owner could cancel the order.",
   E_RECEIVER: "The swap's proceeds or refund would not come back to the account.",
-  E_POOL: "That pool or swap direction is not in the mandate.",
-  E_CAP: "The order sells more than the mandate allows in one order.",
-  E_MINRECV: "The order accepts a price below the mandate's floor.",
-  E_FEE: "The order lets the batcher take more than the mandate's fee cap.",
+  E_POOL: "That pool or swap direction is not in the bot's rules.",
+  E_CAP: "The order sells more than the bot's rules allow in one order.",
+  E_MINRECV: "The order accepts a price below the bot's price floor.",
+  E_FEE: "The order lets the batcher take more than the bot's batcher fee cap.",
   E_REVOKED: "The owner has revoked the agent.",
-  E_PAYEE: "The payment goes to an address the mandate does not allow.",
+  E_PAYEE: "The payment goes to an address the bot's rules do not allow.",
   E_BUDGET: "The payment would go over today's budget.",
-  E_TXFEE: "The transaction fee is above the mandate's cap.",
+  E_TXFEE: "The transaction fee is above the bot's cap.",
   E_SIG: "The transaction is not signed by the account's agent.",
 };
 

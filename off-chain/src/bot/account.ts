@@ -22,7 +22,7 @@ import {
 
 import { TITLES, type ScriptName, validatorCode } from "../blueprint.js";
 import { ORDER_DEPOSIT_LOVELACE } from "./minswap.js";
-import type { AccountKeys, MandateRules, PoolRule } from "./types.js";
+import type { AccountKeys, BotRules, PoolRule } from "./types.js";
 
 /** Asset name of the wallet NFT: hex of "WALLET". */
 export const WALLET_TOKEN_NAME = "57414c4c4554";
@@ -42,11 +42,11 @@ export interface Spender extends Script {
   initialData: Data;
 }
 
-/** Every script and address of one Mandate account, derived from its inputs. */
+/** Every script and address of one bot, derived from its inputs. */
 export interface Account {
   networkId: 0 | 1;
   keys: AccountKeys;
-  rules: MandateRules;
+  rules: BotRules;
   settings: Script & { address: string; tokenName: string; unit: string };
   wallet: Script & { address: string; tokenName: string; unit: string };
   inbox: Script & { address: string };
@@ -64,8 +64,8 @@ function apply(name: ScriptName, params: Data[]): Script {
   return { name, script, hash: resolveScriptHash(code, "V3") };
 }
 
-/** The account's daily budget script: Mandate's own, or (older accounts) the library's. */
-function budgetScript(rules: MandateRules, scope: { wallet: { kind: "script"; hash: string }; walletTokenName: string }): Script {
+/** The account's daily budget script: our own, or (older accounts) the library's. */
+function budgetScript(rules: BotRules, scope: { wallet: { kind: "script"; hash: string }; walletTokenName: string }): Script {
   const limit = lovelaceSpendingPeriodLimitParamsToData({
     ...scope,
     interval: DAY_MS,
@@ -99,7 +99,7 @@ function poolRuleToData(p: PoolRule): Data {
 
 /** The `GuardRules` parameter of `order_guard`, as Plutus data. */
 export function guardRulesToData(
-  rules: MandateRules,
+  rules: BotRules,
   ownerPkh: string,
   inboxAddress: string,
 ): Data {
@@ -119,11 +119,16 @@ export function guardRulesToData(
  */
 export function deriveAccount(input: {
   keys: AccountKeys;
-  rules: MandateRules;
+  rules: BotRules;
   networkId: 0 | 1;
 }): Account {
   const { keys, rules, networkId } = input;
   const owner = { kind: "key" as const, hash: keys.ownerPkh };
+  // A duel bot's wallet answers to the duel script, not to its owner.
+  const admin = keys.adminScript ? { kind: "script" as const, hash: keys.adminScript } : owner;
+  if (keys.adminScript && rules.payees.length > 0) {
+    throw new Error("A duel bot may not have payees: they would let its stake out before the bell");
+  }
 
   const settings = apply(
     "settings",
@@ -142,7 +147,7 @@ export function deriveAccount(input: {
       settingsPolicy: settings.hash,
       settingsTokenName: SETTINGS_TOKEN_NAME,
       walletTokenName: WALLET_TOKEN_NAME,
-      admin: owner,
+      admin,
     }),
   );
   const walletCredential = { kind: "script" as const, hash: wallet.hash };
@@ -151,7 +156,10 @@ export function deriveAccount(input: {
   const inbox = apply("inbox", [wallet.hash, WALLET_TOKEN_NAME, keys.ownerPkh]);
   const inboxAddress = serializePlutusScript(inbox.script, undefined, networkId).address;
 
-  const allowedRecipients = [keys.ownerAddress, rules.orderAddress, ...rules.payees];
+  // A duel bot may not pay its owner: that would take its stake out mid-duel.
+  const allowedRecipients = keys.adminScript
+    ? [rules.orderAddress]
+    : [keys.ownerAddress, rules.orderAddress, ...rules.payees];
   const scope = { wallet: walletCredential, walletTokenName: WALLET_TOKEN_NAME };
 
   const spenders: Spender[] = [

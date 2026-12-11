@@ -1,4 +1,4 @@
-//// The Mandate daily budget: ContractsLibrary's `lovelace_spending_period_limit`
+//// The bot's daily budget: ContractsLibrary's `lovelace_spending_period_limit`
 //// rule (same state, same periods, same checks), except that a Minswap
 //// order's deposit is not charged. The deposit is not spent: the order guard
 //// makes the account's inbox the order's only receiver and the owner its only
@@ -18,7 +18,7 @@ use contracts_library/smart_wallet/withdrawal
 use contracts_library/smart_wallet/withdrawal_scripts/lovelace_spending_period_limit_logic.{
   SpendingPeriodState, params_valid,
 }
-use mandate/minswap.{
+use brawl/minswap.{
   OrderDatum, SAOSpecificAmount, SwapExactIn, SwapExactInStep,
 }
 

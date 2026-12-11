@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BOUNDS, type DraftMandate, clampDraft, fullOrdersPerDay, orderBudgetCost } from "mandate-off-chain";
+import { BOUNDS, type DraftRules, clampDraft, fullOrdersPerDay, orderBudgetCost } from "bot-brawl-off-chain";
 
 import { type PoolQuote, api } from "./api";
 import { errorMessage } from "./format";
@@ -11,8 +11,8 @@ const EXAMPLES = [
   "Keep my spending tight: 10 ADA a day, never trade, just pay me back when I ask. One week.",
 ];
 
-const BLANK: DraftMandate = {
-  name: "My mandate",
+const BLANK: DraftRules = {
+  name: "My bot",
   dailyBudgetAda: 30,
   expiresInDays: 7,
   maxTxFeeAda: 2,
@@ -26,11 +26,11 @@ const BLANK: DraftMandate = {
 /** Deposits an account locks, all returned on exit: reference scripts (~80 ADA) and stake registrations (4 × 2 ADA). */
 const DEPOSITS_ADA = 90;
 
-export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated: (id: string) => void; onCancel: () => void }) {
+export function NewBot(p: { wallet: Connected; llmReady: boolean; onCreated: (id: string) => void; onCancel: () => void }) {
   const [intent, setIntent] = useState("");
   const [drafting, setDrafting] = useState(false);
-  const [draft, setDraft] = useState<DraftMandate | null>(null);
-  const [aiDraft, setAiDraft] = useState<DraftMandate | null>(null);
+  const [draft, setDraft] = useState<DraftRules | null>(null);
+  const [aiDraft, setAiDraft] = useState<DraftRules | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [pools, setPools] = useState<PoolQuote[]>([]);
   const [fund, setFund] = useState(100);
@@ -80,7 +80,7 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
     if (!aiDraft || JSON.stringify(now) !== JSON.stringify(was)) return "edited";
     return draft?.stated.includes(field) ? "stated" : "drafted";
   };
-  const set = (patch: Partial<DraftMandate>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+  const set = (patch: Partial<DraftRules>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const price = (pair: string) => pools.find((x) => x.pair === pair)?.priceAda ?? null;
 
   if (!draft) {
@@ -122,7 +122,7 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
   const a = aiDraft ?? BLANK;
   return (
     <section className="narrow wide">
-      <h2>Check the mandate</h2>
+      <h2>Check the rules</h2>
       {intent && <div className="quote big-quote">“{intent}”</div>}
       <div className="legend">
         <span className="tag stated">from your words</span>
@@ -200,7 +200,7 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
           </Row>
         </tbody>
       </table>
-      {draft.notes && <div className="banner">Not in the mandate: {draft.notes}</div>}
+      {draft.notes && <div className="banner">Not in the rules: {draft.notes}</div>}
       {issues.length > 0 && <div className="banner">Adjusted: {issues.join(" ")}</div>}
 
       <div className="card fund">
@@ -231,7 +231,7 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
       {error && <div className="banner error">{error}</div>}
       <div className="row">
         <button className="btn primary" disabled={busy} onClick={create}>
-          {busy ? "Working…" : "Sign the mandate"}
+          {busy ? "Working…" : "Sign the rules"}
         </button>
         <button className="link" disabled={busy} onClick={() => setDraft(null)}>
           back to my words
@@ -242,7 +242,7 @@ export function NewMandate(p: { wallet: Connected; llmReady: boolean; onCreated:
 }
 
 /** What a full order uses of the daily budget, so the budget's size is not a surprise. */
-function OrderCost({ draft, pool }: { draft: DraftMandate; pool: DraftMandate["pools"][number] }) {
+function OrderCost({ draft, pool }: { draft: DraftRules; pool: DraftRules["pools"][number] }) {
   const c = orderBudgetCost(pool.maxPerOrderAda, draft.maxBatcherFeeAda);
   const n = fullOrdersPerDay(draft, pool);
   const r = (x: number) => Number(x.toFixed(2));

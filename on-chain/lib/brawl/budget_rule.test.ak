@@ -3,8 +3,8 @@ use cardano/assets
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
 }
-use mandate/budget_rule.{charged, returned_deposit}
-use mandate/minswap.{
+use brawl/budget_rule.{charged, returned_deposit}
+use brawl/minswap.{
   EODNoDatum, LpAsset, OAMSignature, OrderDatum, SAOAll, SAOSpecificAmount,
   SwapExactIn,
 }

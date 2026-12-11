@@ -1,8 +1,8 @@
-//// Mandate's daily budget: a delegated spender script for the ContractsLibrary
+//// The bot's daily budget: a delegated spender script for the ContractsLibrary
 //// smart wallet that caps what the agent spends per `interval` (one UTC day).
 //// It keeps the library's `lovelace_spending_period_limit` state and rules but
 //// does not charge Minswap order deposits, which always come back to the
-//// account. See `lib/mandate/budget_rule.ak`.
+//// account. See `lib/brawl/budget_rule.ak`.
 
 use aiken/crypto.{ScriptHash}
 use cardano/address.{Credential, Script}
@@ -13,7 +13,7 @@ use contracts_library/smart_wallet/withdrawal
 use contracts_library/smart_wallet/withdrawal_scripts/lovelace_spending_period_limit_logic.{
   initial_state_valid, params_valid,
 }
-use mandate/budget_rule.{validate_withdraw}
+use brawl/budget_rule.{validate_withdraw}
 
 validator budget(
   wallet: Credential,

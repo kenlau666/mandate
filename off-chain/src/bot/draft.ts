@@ -4,12 +4,12 @@ import { MINSWAP_V2_PREPROD, PREPROD_POOLS, type PoolInfo } from "./minswap.js";
 import { type RulesJson } from "./types.js";
 
 /**
- * A mandate as the owner reads it: ADA amounts, prices in ADA per token, days.
+ * A bot's rules as the owner reads them: ADA amounts, prices in ADA per token, days.
  * The LLM drafts one from the owner's words; the owner edits it; it compiles
  * to the on-chain rules. `stated` lists the fields the owner's words set;
  * every other field is the drafter's choice and is shown as such.
  */
-export interface DraftMandate {
+export interface DraftRules {
   name: string;
   dailyBudgetAda: number;
   expiresInDays: number;
@@ -18,7 +18,7 @@ export interface DraftMandate {
   pools: DraftPool[];
   payees: { label: string; address: string }[];
   stated: string[];
-  /** Anything the owner asked for that a mandate cannot hold. */
+  /** Anything the owner asked for that the rules cannot hold. */
   notes: string;
 }
 
@@ -64,7 +64,7 @@ export function orderBudgetCost(swapAda: number, maxBatcherFeeAda: number) {
 }
 
 /** How many full-size orders on `pool` one day's budget covers. */
-export function fullOrdersPerDay(draft: Pick<DraftMandate, "dailyBudgetAda" | "maxBatcherFeeAda">, pool: Pick<DraftPool, "maxPerOrderAda">) {
+export function fullOrdersPerDay(draft: Pick<DraftRules, "dailyBudgetAda" | "maxBatcherFeeAda">, pool: Pick<DraftPool, "maxPerOrderAda">) {
   return Math.floor(draft.dailyBudgetAda / orderBudgetCost(pool.maxPerOrderAda, draft.maxBatcherFeeAda).totalAda);
 }
 
@@ -84,7 +84,7 @@ export function isAddressOn(address: string, networkId: 0 | 1): boolean {
 }
 
 /** Bring a draft (from an LLM, or edited) inside the hard bounds. Returns the issues found. */
-export function clampDraft(raw: Partial<DraftMandate>, networkId: 0 | 1, pools: PoolInfo[] = PREPROD_POOLS) {
+export function clampDraft(raw: Partial<DraftRules>, networkId: 0 | 1, pools: PoolInfo[] = PREPROD_POOLS) {
   const issues: string[] = [];
   const dailyBudgetAda = clamp(raw.dailyBudgetAda, BOUNDS.dailyBudgetAda, 50);
   const draftPools: DraftPool[] = [];
@@ -105,13 +105,13 @@ export function clampDraft(raw: Partial<DraftMandate>, networkId: 0 | 1, pools: 
       maxPriceAda: price,
     });
   }
-  const payees: DraftMandate["payees"] = [];
+  const payees: DraftRules["payees"] = [];
   for (const p of raw.payees ?? []) {
     if (p && isAddressOn(String(p.address), networkId)) payees.push({ label: String(p.label || "payee"), address: p.address });
     else issues.push(`Payee ${p?.label ?? ""} has no valid address; left out.`);
   }
-  const draft: DraftMandate = {
-    name: String(raw.name || "My mandate").slice(0, 60),
+  const draft: DraftRules = {
+    name: String(raw.name || "My bot").slice(0, 60),
     dailyBudgetAda,
     expiresInDays: Math.round(clamp(raw.expiresInDays, BOUNDS.expiresInDays, 7)),
     maxTxFeeAda: clamp(raw.maxTxFeeAda, BOUNDS.maxTxFeeAda, 2),
@@ -135,7 +135,7 @@ export function priceFloor(maxPriceAda: number, decimals: number) {
 
 /** The on-chain rules a draft stands for. */
 export function compileDraft(
-  draft: DraftMandate,
+  draft: DraftRules,
   ownerAddress: string,
   now = Date.now(),
   pools: PoolInfo[] = PREPROD_POOLS,

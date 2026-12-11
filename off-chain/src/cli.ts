@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 
 import { TITLES, hasBundledBlueprint, validatorCode } from "./blueprint.js";
-import { deriveAccount } from "./mandate/account.js";
-import { type AccountDefinition, rulesFromJson } from "./mandate/types.js";
+import { deriveAccount } from "./bot/account.js";
+import { type AccountDefinition, rulesFromJson } from "./bot/types.js";
 import { loadEnv } from "./node.js";
 
 /**

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { config as loadDotenv } from "dotenv";
 import { BlockfrostProvider, KoiosProvider, type NetworkInput, TxBuilder, YaciProvider } from "@meshsdk/core";
-import { resolveNetwork } from "mandate-off-chain/node";
+import { resolveNetwork } from "bot-brawl-off-chain/node";
 
 // The backend reads the shared root .env (the connection seam), then the root
 // .env.local and its own .env.local for secrets. Nothing already set in the
@@ -81,7 +81,7 @@ export async function connectChain(): Promise<Chain> {
 export const settings = {
   port: Number(env("PORT") || 8787),
   host: env("HOST") || "127.0.0.1",
-  dataDir: env("MANDATE_DATA_DIR") || join(BACKEND_DIR, "data"),
+  dataDir: env("BRAWL_DATA_DIR") || join(BACKEND_DIR, "data"),
   keystoreSecret: env("KEYSTORE_SECRET"),
   llm: {
     baseURL: env("LLM_BASE_URL"),

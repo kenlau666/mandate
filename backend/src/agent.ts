@@ -22,7 +22,7 @@ import {
   swapExactInDatum,
   sweepParts,
   toBag,
-} from "mandate-off-chain";
+} from "bot-brawl-off-chain";
 
 import type { Chain } from "./config.js";
 import { type Keystore, walletFromWords } from "./keystore.js";
@@ -150,7 +150,7 @@ export class AgentService {
 
   // ------------------------------------------------------------ actions
 
-  /** Resolve "owner", a payee's label, or an address to an address the mandate allows (or not). */
+  /** Resolve "owner", a payee's label, or an address to an address the bot's rules allow (or not). */
   resolvePayee(l: Loaded, to: string): string {
     const t = to.trim();
     if (t.toLowerCase() === "owner" || t.toLowerCase() === "me") return l.account.keys.ownerAddress;
@@ -170,7 +170,7 @@ export class AgentService {
   /** The order an agent would place for `amountAda` on `pair`, with its price check. */
   async planSwap(l: Loaded, pair: string, amountAda: number) {
     const rule = l.account.rules.pools.find((p) => (p.label ?? poolInfoOf(p)?.pair)?.toLowerCase() === pair.toLowerCase());
-    if (!rule) throw new Error(`The mandate does not allow trading on ${pair}`);
+    if (!rule) throw new Error(`The bot's rules do not allow trading on ${pair}`);
     const info = poolInfoOf(rule);
     const swapAmount = toLovelace(amountAda);
     const floor = (swapAmount * rule.minOutNum + rule.minOutDen - 1n) / rule.minOutDen;
@@ -211,7 +211,7 @@ export class AgentService {
       if (p.expected !== undefined && p.expected < p.floor) {
         return {
           ok: false as const,
-          reason: `The pool price is above the mandate's limit (${amountAda} ADA buys about ${fmt(p.expected, p.info?.decimals)} ${p.info?.ticker}, the floor is ${fmt(p.floor, p.info?.decimals)}). No order placed.`,
+          reason: `The pool price is above the bot's price limit (${amountAda} ADA buys about ${fmt(p.expected, p.info?.decimals)} ${p.info?.ticker}, the floor is ${fmt(p.floor, p.info?.decimals)}). No order placed.`,
         };
       }
       const payout = this.orderPayout(l, p.rule, p.swapAmount, p.minimumReceive);

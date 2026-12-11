@@ -11,10 +11,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { TITLES, hasBundledBlueprint, validatorCode } from "./blueprint.js";
-import { DAY_MS, WALLET_TOKEN_NAME, deriveAccount } from "./mandate/account.js";
-import { MINSWAP_V2_PREPROD, ORDER_DEPOSIT_LOVELACE, quoteExactIn, swapExactInDatum } from "./mandate/minswap.js";
-import { spendWindow } from "./mandate/txs.js";
-import type { AccountKeys, MandateRules } from "./mandate/types.js";
+import { DAY_MS, WALLET_TOKEN_NAME, deriveAccount } from "./bot/account.js";
+import { MINSWAP_V2_PREPROD, ORDER_DEPOSIT_LOVELACE, quoteExactIn, swapExactInDatum } from "./bot/minswap.js";
+import { spendWindow } from "./bot/txs.js";
+import type { AccountKeys, BotRules } from "./bot/types.js";
 
 const keys: AccountKeys = {
   ownerPkh: "11".repeat(28),
@@ -24,7 +24,7 @@ const keys: AccountKeys = {
   walletSeed: { txHash: "aa".repeat(32), outputIndex: 1 },
 };
 
-const rules: MandateRules = {
+const rules: BotRules = {
   dailyBudgetLovelace: 100_000_000n,
   maxTxFeeLovelace: 2_000_000n,
   payees: [],
@@ -45,7 +45,7 @@ const rules: MandateRules = {
   budgetRule: "no-deposit",
 };
 
-describe.skipIf(!hasBundledBlueprint())("Mandate account", () => {
+describe.skipIf(!hasBundledBlueprint())("bot account", () => {
   const account = deriveAccount({ keys, rules, networkId: 0 });
   const hash = (s: { code: string; version: "V3" | "V1" | "V2" }) => resolveScriptHash(s.code, s.version);
   const wallet = { kind: "script" as const, hash: account.wallet.hash };
@@ -73,7 +73,7 @@ describe.skipIf(!hasBundledBlueprint())("Mandate account", () => {
     );
     const byName = (n: string) => account.spenders.find((s) => s.name === n)!.hash;
     const scope = { wallet, walletTokenName: WALLET_TOKEN_NAME };
-    // The budget is Mandate's own (the library's rule minus order deposits);
+    // The budget is our own (the library's rule minus order deposits);
     // the library's own copy stays in the blueprint, unchanged.
     const limit = { ...scope, interval: DAY_MS, maxSpend: 100_000_000 };
     const v3 = (code: string) => resolveScriptHash(code, "V3");
@@ -162,7 +162,7 @@ describe.skipIf(!hasBundledBlueprint())("budget window", () => {
     expect(again.leftToday).toBe(95_000_000n);
   });
 
-  it("stops at midnight and at the mandate's expiry", () => {
+  it("stops at midnight and at the rules' end date", () => {
     const late = Date.UTC(2026, 11, 11, 23, 58);
     expect(spendWindow(account, { period: 0, accSpend: 0 }, 0n, late, 600_000).until).toBe(
       Date.UTC(2026, 11, 12),

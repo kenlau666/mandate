@@ -1,9 +1,9 @@
-name = "mandate/on-chain"
+name = "bot-brawl/on-chain"
 version = "0.0.0"
 compiler = "v1.1.24"
 plutus = "v3"
 license = "Apache-2.0"
-description = "On-chain validators for mandate: ContractsLibrary smart wallet plus the Mandate rule scripts"
+description = "On-chain validators for Bot Brawl: ContractsLibrary smart wallet bots, their rule scripts and the duel"
 
 [repository]
 user = "mandate"

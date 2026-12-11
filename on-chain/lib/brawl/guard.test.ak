@@ -3,8 +3,8 @@ use aiken/interval
 use cardano/address.{Address, Script, from_verification_key}
 use cardano/assets
 use cardano/transaction.{InlineDatum, NoDatum, Output, Transaction}
-use mandate/guard.{GuardRules, PoolRule, spend_allowed}
-use mandate/minswap.{
+use brawl/guard.{GuardRules, PoolRule, spend_allowed}
+use brawl/minswap.{
   EODDatumHash, EODNoDatum, LpAsset, OAMSignature, OrderDatum, SAOAll,
   SAOSpecificAmount, SwapExactIn,
 }
@@ -106,7 +106,7 @@ test plain_payment_is_left_to_the_recipient_list() {
   spend_allowed(tx_with([pay], expires_at), rules())
 }
 
-test e_expired_after_mandate_end() fail {
+test e_expired_after_rules_end() fail {
   spend_allowed(tx_with([order_output(good_order())], expires_at + 1), rules())
 }
 
@@ -149,7 +149,7 @@ test e_order_sell_all_amount() fail {
 }
 
 test e_order_not_a_swap() fail {
-  // Constructor 1 is a stop-loss, which this mandate does not allow yet.
+  // Constructor 1 is a stop-loss, which these rules do not allow yet.
   spend_allowed(
     order_tx(OrderDatum { ..good_order(), step: builtin.constr_data(1, []) }),
     rules(),

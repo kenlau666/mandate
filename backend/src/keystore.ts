@@ -21,6 +21,7 @@ export class Keystore {
       if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString("hex"), { mode: 0o600 });
       s = readFileSync(file, "utf8").trim();
     }
+    // The salt keeps the project's first name: changing it would lock out every stored key.
     this.key = scryptSync(s, "mandate-keystore", 32);
   }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PREPROD_POOLS } from "mandate-off-chain";
+import { PREPROD_POOLS } from "bot-brawl-off-chain";
 
 import { API_BASE, type AccountDetail, type ActionResult, type FeedEvent, api } from "./api";
 import { ada, ago, errorMessage, maxPrice, short, when } from "./format";
@@ -64,7 +64,7 @@ export function AccountView(p: { id: string; wallet: Connected | null; llmReady:
   return (
     <section>
       <button className="link" onClick={p.onBack}>
-        ← all mandates
+        ← all bots
       </button>
       <div className="row between">
         <h2>
@@ -103,7 +103,7 @@ export function AccountView(p: { id: string; wallet: Connected | null; llmReady:
           </div>
         </div>
         <div className="card stat">
-          <small>Mandate ends</small>
+          <small>Rules end</small>
           <div className="big">{when(a.expiresAt)}</div>
           <div className="muted">agent fee wallet: {ada(a.agentLovelace)} ADA</div>
         </div>
@@ -118,7 +118,7 @@ export function AccountView(p: { id: string; wallet: Connected | null; llmReady:
         <div className="col">
           <div className="card owner">
             <h3>Your controls</h3>
-            <p className="muted">Signed by your wallet, sent straight to the chain. They work with the Mandate server off.</p>
+            <p className="muted">Signed by your wallet, sent straight to the chain. They work with the Bot Brawl server off.</p>
             {!p.wallet && <p className="warn-text">Connect your wallet to use these.</p>}
             <div className="row">
               {a.state === "revoked" ? (
@@ -355,7 +355,7 @@ function McpCard({ id }: { id: string }) {
     api.status().then((s) => s.repoDir && setRepo(s.repoDir), () => undefined);
   }, []);
   const origin = API_BASE || (typeof location !== "undefined" ? location.origin : "http://localhost:5173");
-  const cmd = `claude mcp add mandate -e MANDATE_URL=${origin} -e MANDATE_TOKEN=${token || "<token>"} -- node ${repo}/mcp/dist/index.js`;
+  const cmd = `claude mcp add bot-brawl -e BRAWL_URL=${origin} -e BRAWL_TOKEN=${token || "<token>"} -- node ${repo}/mcp/dist/index.js`;
   // (repo is this checkout's path when the backend runs locally; else "<repo>", a clone of the repository.)
   return (
     <div className="card">

@@ -1,8 +1,8 @@
 {
-  "name": "mandate-web",
+  "name": "bot-brawl-web",
   "version": "0.0.0",
   "private": true,
-  "description": "Mandate web app: write a mandate in plain words, sign it, watch the agent, revoke or exit",
+  "description": "Bot Brawl web app: build a trading bot from plain words, sign its rules, watch it trade, revoke or exit",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@meshsdk/core": "2.0.1",
-    "mandate-off-chain": "file:../off-chain",
+    "bot-brawl-off-chain": "file:../off-chain",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },

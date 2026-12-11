@@ -1,4 +1,4 @@
-//// Mandate revoke switch: a delegated spender script that rejects every
+//// Revoke switch: a delegated spender script that rejects every
 //// spend with `E_REVOKED`. The owner revokes the agent by adding it to the
 //// wallet (one `UpdatePermissions`), and restores the agent by removing it.
 //// Owner-only actions (`UpdatePermissions`, `Close`) never run spender

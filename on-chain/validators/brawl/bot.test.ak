@@ -1,9 +1,9 @@
 use cardano/address.{Address, Script, from_verification_key}
 use cardano/assets
 use cardano/transaction.{Input, NoDatum, Output, OutputReference, Transaction}
-use mandate/inbox
-use mandate/refs
-use mandate/revoked
+use brawl/inbox
+use brawl/refs
+use brawl/revoked
 
 const wallet_hash = #"44444444444444444444444444444444444444444444444444444444"
 

@@ -1,4 +1,4 @@
-# The Mandate backend, for Cloud Run (or any container host). Built from a
+# The Bot Brawl backend, for Cloud Run (or any container host). Built from a
 # staging folder that `just -f backend/Justfile deploy` assembles: this
 # Dockerfile, backend/ and the prebuilt off-chain library (off-chain/dist).
 FROM node:22-slim AS build
@@ -12,7 +12,7 @@ COPY backend/src src
 RUN npx tsc -p tsconfig.json && npm prune --omit=dev --no-fund --no-audit --loglevel=error
 
 FROM node:22-slim
-ENV NODE_ENV=production HOST=0.0.0.0 MANDATE_DATA_DIR=/data
+ENV NODE_ENV=production HOST=0.0.0.0 BRAWL_DATA_DIR=/data
 WORKDIR /app/backend
 COPY --from=build /app/backend/node_modules node_modules
 COPY --from=build /app/backend/dist dist

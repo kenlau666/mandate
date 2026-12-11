@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AccountDefinition } from "mandate-off-chain";
+import type { AccountDefinition } from "bot-brawl-off-chain";
 
 /** An agent key, encrypted. One per account. */
 export interface AgentRecord {
@@ -20,7 +20,7 @@ export interface AccountRecord {
   ownerPkh: string;
   agentId: string;
   name: string;
-  /** The owner's words the mandate was drafted from. */
+  /** The owner's words the rules was drafted from. */
   intent: string;
   definition: AccountDefinition;
   /** Names the owner gave the payees, for the agent ("pay rent"). */

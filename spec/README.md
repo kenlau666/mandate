@@ -1,6 +1,6 @@
 # Protocol specification
 
-This folder holds the **specification** of mandate: what the protocol
+This folder holds the **specification** of Bot Brawl: what the protocol
 does and why it is safe, written as plain text (Markdown) for people to read.
 Nothing in it is executed or built.
 
@@ -9,7 +9,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Conventions
 
-- One document per protocol or feature (e.g. `mandate.md`). Add new ones next
+- One document per protocol or feature (e.g. `bot-brawl.md`). Add new ones next
   to it and list them below.
 - Each document describes **actors**, **assets**, **validators** (parameters,
   datum, redeemer, and the rules they enforce), **transactions** (inputs,
@@ -21,5 +21,5 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`mandate.md`](mandate.md): the Mandate account: a ContractsLibrary smart
-  wallet whose agent may only act within on-chain rules.
+- [`bot-brawl.md`](bot-brawl.md): a bot (a ContractsLibrary smart wallet
+  whose agent may only act within on-chain rules) and the duel between two bots.

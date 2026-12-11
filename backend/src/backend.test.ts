@@ -5,17 +5,17 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 
 import { MeshWallet } from "@meshsdk/core";
-import { clampDraft } from "mandate-off-chain";
+import { clampDraft } from "bot-brawl-off-chain";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { AgentService } from "./agent.js";
 import { Auth } from "./auth.js";
 import { settings } from "./config.js";
 import { Keystore } from "./keystore.js";
-import { agentTurn, draftMandate } from "./llm.js";
+import { agentTurn, draftRules } from "./llm.js";
 import { Store } from "./store.js";
 
-const temp = () => mkdtempSync(join(tmpdir(), "mandate-test-"));
+const temp = () => mkdtempSync(join(tmpdir(), "brawl-test-"));
 
 describe("keystore", () => {
   it("opens what it sealed, and refuses a tampered or foreign box", () => {
@@ -96,7 +96,7 @@ describe("LLM agent loop (fake OpenAI-compatible server)", () => {
     expect(store.chat("acc").map((m) => m.role)).toEqual(["user", "assistant"]);
   });
 
-  it("drafts a mandate, and the draft is clamped to the hard bounds", async () => {
+  it("drafts a bot's rules, and the draft is clamped to the hard bounds", async () => {
     replies.push({
       role: "assistant",
       content: JSON.stringify({
@@ -114,7 +114,7 @@ describe("LLM agent loop (fake OpenAI-compatible server)", () => {
         notes: "",
       }),
     });
-    const raw = await draftMandate("Buy MIN under 0.012 ADA, 50 ADA at a time", { "ADA/MIN": 0.0117 });
+    const raw = await draftRules("Buy MIN under 0.012 ADA, 50 ADA at a time", { "ADA/MIN": 0.0117 });
     const { draft, issues } = clampDraft(raw, 0);
     expect(draft.dailyBudgetAda).toBe(1000);
     expect(draft.expiresInDays).toBe(90);

@@ -13,18 +13,18 @@ import {
   readAccount,
   readPool,
   rulesFromJson,
-} from "mandate-off-chain";
+} from "bot-brawl-off-chain";
 
 import { AgentService } from "./agent.js";
 import { ATTACKS, type AttackKind, runAttack } from "./attacks.js";
 import { Auth, hashToken } from "./auth.js";
 import { type Chain, ROOT_DIR, settings } from "./config.js";
 import { type Keystore, newAgentKey } from "./keystore.js";
-import { agentTurn, draftMandate, llmReady } from "./llm.js";
+import { agentTurn, draftRules, llmReady } from "./llm.js";
 import type { AccountRecord, Store } from "./store.js";
 import { TOOL_SPECS, callTool } from "./tools.js";
 
-const COOKIE = "mandate_session";
+const COOKIE = "brawl_session";
 const replacer = (_k: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
 const json = (c: Context, body: unknown, status = 200) =>
   c.body(JSON.stringify(body, replacer), status as never, { "content-type": "application/json" });
@@ -124,7 +124,7 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
         prices[p.pair] = null;
       }
     }
-    const raw = await draftMandate(intent.slice(0, 2000), prices);
+    const raw = await draftRules(intent.slice(0, 2000), prices);
     const { draft, issues } = clampDraft(raw, chain.networkId);
     return json(c, { draft, issues, prices });
   });
@@ -167,13 +167,13 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore) {
       id: account.wallet.hash,
       ownerPkh: me.pkh,
       agentId: agent.id,
-      name: body.name || "My mandate",
+      name: body.name || "My bot",
       intent: body.intent ?? "",
       definition: def,
       payees: (body.payees ?? []).filter((p) => def.rules.payees.includes(p.address)),
       createdAt: Date.now(),
     });
-    store.addEvent({ accountId: account.wallet.hash, actor: "owner", kind: "info", title: "Mandate signed and the account created" });
+    store.addEvent({ accountId: account.wallet.hash, actor: "owner", kind: "info", title: "Rules signed and the bot created" });
     return json(c, { id: account.wallet.hash });
   });
 

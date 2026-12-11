@@ -19,12 +19,12 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { TITLES, hasBundledBlueprint, validatorCode } from "./blueprint.js";
-import { deriveAccount } from "./mandate/account.js";
-import { readAccount } from "./mandate/chain.js";
-import { buildAgentSpend, pickCollateral } from "./mandate/build.js";
-import { planSetup } from "./mandate/setup.js";
-import { errorText, explainFailure } from "./mandate/errors.js";
-import { ORDER_DEPOSIT_LOVELACE, orderLovelace, swapExactInDatum } from "./mandate/minswap.js";
+import { deriveAccount } from "./bot/account.js";
+import { readAccount } from "./bot/chain.js";
+import { buildAgentSpend, pickCollateral } from "./bot/build.js";
+import { planSetup } from "./bot/setup.js";
+import { errorText, explainFailure } from "./bot/errors.js";
+import { ORDER_DEPOSIT_LOVELACE, orderLovelace, swapExactInDatum } from "./bot/minswap.js";
 import {
   type Payout,
   closeParts,
@@ -32,11 +32,11 @@ import {
   revokeParts,
   sweepParts,
   toBag,
-} from "./mandate/txs.js";
-import type { MandateRules } from "./mandate/types.js";
+} from "./bot/txs.js";
+import type { BotRules } from "./bot/types.js";
 import { resolveNetwork } from "./node.js";
 
-// End-to-end: a Mandate account's whole life on a local Yaci devnet. Runs
+// End-to-end: a bot's whole life on a local Yaci devnet. Runs
 // only when a devnet is up (INDEXER_URL) and the blueprint is bundled.
 //
 // There is no Minswap on a devnet, so a stand-in script plays the order
@@ -86,7 +86,7 @@ async function confirmed(provider: YaciProvider, txHash: string) {
   throw new Error(`tx ${txHash} was not confirmed in time`);
 }
 
-(canRun ? describe : describe.skip)("Mandate account on a Yaci devnet", () => {
+(canRun ? describe : describe.skip)("bot account on a Yaci devnet", () => {
   it("is created, used by the agent, guarded, revoked and closed", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
     const network = await resolveNetwork(
@@ -115,7 +115,7 @@ async function confirmed(provider: YaciProvider, txHash: string) {
     const orderAddress = serializePlutusScript(standIn, undefined, 0).address;
     const pool = { lpPolicy: "aa".repeat(28), lpName: "bb".repeat(32) };
 
-    const rules: MandateRules = {
+    const rules: BotRules = {
       dailyBudgetLovelace: 100n * ADA,
       maxTxFeeLovelace: 2n * ADA,
       payees: [],

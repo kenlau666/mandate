@@ -1,7 +1,7 @@
 {
-  "name": "mandate-off-chain",
+  "name": "bot-brawl-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain bindings for the Mandate account (ContractsLibrary smart wallet + Mandate rules), importable as a library",
+  "description": "Off-chain bindings for Bot Brawl: bots (ContractsLibrary smart wallet + rule scripts) and duels, importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

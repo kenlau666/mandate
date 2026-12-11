@@ -18,7 +18,7 @@ export interface PoolRule {
 }
 
 /** What the agent may do, as the chain enforces it. */
-export interface MandateRules {
+export interface BotRules {
   /** Net ADA that may leave the account per UTC day, in lovelace. */
   dailyBudgetLovelace: bigint;
   /** The highest transaction fee an agent spend may pay, in lovelace. */
@@ -36,7 +36,7 @@ export interface MandateRules {
   expiresAt: number;
   /**
    * Which daily budget script the account uses. "no-deposit" (every account
-   * made from now on): Mandate's `budget`, which does not charge Minswap order
+   * made from now on): our `budget`, which does not charge Minswap order
    * deposits. Absent: ContractsLibrary's `lovelace_spending_period_limit`, as
    * accounts made before it used; their scripts must still derive the same.
    */
@@ -55,17 +55,23 @@ export interface AccountKeys {
   settingsSeed: TxInput;
   /** Another owner UTxO the create transaction spends to mint the wallet NFT. */
   walletSeed: TxInput;
+  /**
+   * A Bot Brawl bot: the duel script's hash, which becomes the wallet's admin
+   * in place of the owner's key, so the stake stays locked until the duel
+   * settles. Such a wallet may not pay its owner. Absent for a plain account.
+   */
+  adminScript?: string;
 }
 
-/** `MandateRules` as JSON (amounts as decimal strings), for storage and the wire. */
-export type RulesJson = Omit<MandateRules, "dailyBudgetLovelace" | "maxTxFeeLovelace" | "maxBatcherFee" | "pools"> & {
+/** `BotRules` as JSON (amounts as decimal strings), for storage and the wire. */
+export type RulesJson = Omit<BotRules, "dailyBudgetLovelace" | "maxTxFeeLovelace" | "maxBatcherFee" | "pools"> & {
   dailyBudgetLovelace: string;
   maxTxFeeLovelace: string;
   maxBatcherFee: string;
   pools: (Omit<PoolRule, "maxIn" | "minOutNum" | "minOutDen"> & { maxIn: string; minOutNum: string; minOutDen: string })[];
 };
 
-export function rulesToJson(r: MandateRules): RulesJson {
+export function rulesToJson(r: BotRules): RulesJson {
   return {
     ...r,
     dailyBudgetLovelace: r.dailyBudgetLovelace.toString(),
@@ -80,7 +86,7 @@ export function rulesToJson(r: MandateRules): RulesJson {
   };
 }
 
-export function rulesFromJson(j: RulesJson): MandateRules {
+export function rulesFromJson(j: RulesJson): BotRules {
   return {
     ...j,
     dailyBudgetLovelace: BigInt(j.dailyBudgetLovelace),

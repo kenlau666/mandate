@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { type DraftMandate, PREPROD_POOLS } from "mandate-off-chain";
+import { type DraftRules, PREPROD_POOLS } from "bot-brawl-off-chain";
 
 import type { AgentService } from "./agent.js";
 import { settings } from "./config.js";
@@ -57,18 +57,18 @@ const DRAFT_SCHEMA = {
 } as const;
 
 /**
- * Draft a mandate from the owner's words. The model fills the form; the
+ * Draft a bot's rules from the owner's words. The model fills the form; the
  * caller clamps it to the hard bounds and the owner reviews every field.
  */
-export async function draftMandate(intent: string, prices: Record<string, number | null>): Promise<Partial<DraftMandate>> {
+export async function draftRules(intent: string, prices: Record<string, number | null>): Promise<Partial<DraftRules>> {
   const client = llmClient();
   if (!client) throw new Error("No LLM is configured (LLM_BASE_URL, LLM_MODEL).");
   const system = [
-    "You turn a Cardano wallet owner's words into a spending mandate for an AI agent. Answer with one JSON object only.",
+    "You turn a Cardano wallet owner's words into the on-chain rules of an AI trading bot. Answer with one JSON object only.",
     "Fields:",
-    "- name: a short name for the mandate.",
+    "- name: a short name for the rules.",
     "- dailyBudgetAda: the most ADA the agent may spend per day, all actions together.",
-    "- expiresInDays: how long the mandate lasts.",
+    "- expiresInDays: how long the rules last.",
     "- maxTxFeeAda: the most one transaction's fee may be (default 2).",
     "- maxBatcherFeeAda: the most a DEX batcher may take per order (default 2).",
     `- pools: pools the agent may buy on, from: ${PREPROD_POOLS.map((p) => p.pair).join(", ")}. For each: maxPerOrderAda (most ADA one order sells) and maxPriceAda (the most ADA the agent may pay for ONE token).`,
@@ -93,13 +93,13 @@ export async function draftMandate(intent: string, prices: Record<string, number
       model: settings.llm.model,
       messages,
       temperature: 0.1,
-      response_format: { type: "json_schema", json_schema: { name: "mandate", schema: DRAFT_SCHEMA as never } },
+      response_format: { type: "json_schema", json_schema: { name: "bot_rules", schema: DRAFT_SCHEMA as never } },
     });
   } catch {
     // Some servers do not take a JSON schema; ask for plain JSON.
     res = await client.chat.completions.create({ model: settings.llm.model, messages, temperature: 0.1 });
   }
-  return firstJson(res.choices[0]?.message?.content ?? "") as Partial<DraftMandate>;
+  return firstJson(res.choices[0]?.message?.content ?? "") as Partial<DraftRules>;
 }
 
 /**
@@ -112,9 +112,9 @@ export async function agentTurn(svc: AgentService, store: Store, accountId: stri
   const rec = store.account(accountId)!;
   const history = store.chat(accountId).slice(-10);
   const system = [
-    `You are the AI agent of a Mandate account on Cardano ${svc.chain.network}. The owner signed rules on-chain that bound what you can do: a daily budget, allowed pools with a price floor and a per-order cap, allowed payees, and an expiry. The chain rejects anything outside them, so stay inside them.`,
-    `The owner's own words when they set the mandate: "${rec.intent}"`,
-    "Use the tools to read the account and to act. Before a swap, check the mandate and the quote. Act only on what the owner asks or what their words above clearly call for.",
+    `You are the AI agent of a bot on Cardano ${svc.chain.network}. The owner signed rules on-chain that bound what you can do: a daily budget, allowed pools with a price floor and a per-order cap, allowed payees, and an expiry. The chain rejects anything outside them, so stay inside them.`,
+    `The owner's own words when they set the rules: "${rec.intent}"`,
+    "Use the tools to read the account and to act. Before a swap, check the rules and the quote. Act only on what the owner asks or what their words above clearly call for.",
     "Never claim something happened unless a tool result says so. Report transaction hashes you get. When a tool says no, explain why in plain words.",
     "Be brief: two or three sentences. Amounts in ADA.",
   ].join("\n");

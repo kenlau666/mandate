@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { deserializeAddress } from "@meshsdk/core";
-import type { AccountDefinition } from "mandate-off-chain";
+import type { AccountDefinition } from "bot-brawl-off-chain";
 
 import { ada, errorMessage, short } from "./format";
 import { type Connected, type SavedAccount, exit, explorerTx, readDirect, revoke, saveAccount, savedAccounts } from "./owner";
@@ -24,7 +24,7 @@ export function Rescue(p: { wallet: Connected | null; onBack?: () => void }) {
       <h2>Exit without the server</h2>
       <p className="muted">
         This page reads your accounts from the chain (Koios's public API) and builds your transactions in the browser. Your wallet signs
-        them. Nothing here needs the Mandate server.
+        them. Nothing here needs the Bot Brawl server.
       </p>
       {!p.wallet && <div className="banner">Connect the wallet that owns the account (top right).</div>}
       {list.length === 0 && <p className="muted">This browser has no saved account. Paste an account definition below.</p>}

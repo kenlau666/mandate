@@ -1,6 +1,6 @@
-//// Mandate order guard: a delegated spender script for the ContractsLibrary
+//// Order guard: a delegated spender script for the ContractsLibrary
 //// smart wallet. It runs (as a withdraw-0) on every agent spend and rejects
-//// trades outside the mandate. See `lib/mandate/guard.ak` for the rules and
+//// trades outside its rules. See `lib/brawl/guard.ak` for the rules and
 //// their trace codes. Stateless: its entry in the wallet datum is `0`.
 
 use cardano/address.{Credential, Script}
@@ -8,7 +8,7 @@ use cardano/assets.{AssetName}
 use cardano/certificate.{Certificate}
 use cardano/transaction.{Transaction}
 use contracts_library/smart_wallet/withdrawal
-use mandate/guard.{GuardRules, rules_valid, spend_allowed}
+use brawl/guard.{GuardRules, rules_valid, spend_allowed}
 
 validator order_guard(
   wallet: Credential,

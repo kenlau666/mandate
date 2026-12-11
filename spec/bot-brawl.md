@@ -1,15 +1,16 @@
-# Mandate account protocol
+# Bot Brawl protocol
 
 ## Overview
 
-An **owner** puts funds in a Mandate account and writes down, in plain words,
-what an AI **agent** may do with them. The words become rules that the chain
-enforces. The agent then acts on its own within those rules; anything outside
+Bot Brawl has two layers. A **bot** is an account where an **owner** puts
+funds and writes down, in plain words, what an AI **agent** may do with them.
+The words become rules that the chain enforces. The agent then acts on its own within those rules; anything outside
 them fails on-chain, whatever the agent (or someone who steals its key) tries.
 The owner can stop the agent or take everything back at any time, without our
-server.
+server. A **duel** (last part of this document) locks two bots against each
+other for a fixed time and pays the one holding more ADA at the bell.
 
-A Mandate account is the ContractsLibrary **smart wallet** (v0.2.0) set up in a
+A bot is the ContractsLibrary **smart wallet** (v0.2.0) set up in a
 particular way, plus four small scripts of our own. We do not change the
 library's code; see `on-chain/validators/VENDORED.md`.
 
@@ -34,7 +35,7 @@ library's code; see `on-chain/validators/VENDORED.md`.
 
 ### From ContractsLibrary (unchanged)
 
-| Script | Parameters | Role in Mandate |
+| Script | Parameters | Role in Bot Brawl |
 |---|---|---|
 | `smart_wallet` | seed, settings policy and name, wallet token name, `admin` = owner key | The account. `Spend` needs the settings signers **and** every spender script below. `UpdatePermissions` and `Close` need only the owner. |
 | `settings` | seed, propose and apply auth = owner key, apply delay, token name | `current` = `WalletConfig { members: [agent], threshold: 1 }` |
@@ -42,9 +43,9 @@ library's code; see `on-chain/validators/VENDORED.md`.
 | `fee_cap` | wallet, token, `max_fee` | The fee cannot be used to burn the account's ADA. |
 
 The library's `lovelace_spending_period_limit` stays in the blueprint, unchanged
-(a test proves it), but Mandate uses its own `budget` below instead.
+(a test proves it), but bots use our own `budget` below instead.
 
-### Ours (`on-chain/validators/mandate/`)
+### Ours (`on-chain/validators/brawl/`)
 
 #### `budget` (spender, withdraw-0, stateful)
 
@@ -85,7 +86,7 @@ Parameters: wallet credential, wallet token name, `GuardRules`:
 | `inbox` | where proceeds and refunds must go |
 | `pools` | list of `PoolRule { lp_asset, a_to_b, max_in, min_out_num, min_out_den }` |
 | `max_batcher_fee` | lovelace |
-| `expires_at` | POSIX ms; the mandate's end |
+| `expires_at` | POSIX ms; when the bot's rules end |
 
 On every agent spend it requires:
 
@@ -172,7 +173,7 @@ Each script's hash depends only on scripts above it:
    pays back to the inbox and that only the owner can cancel.
 3. **Bounded loss per day.** Net ADA leaving the account per UTC day is at most
    `max_spend`; each fee is at most `max_fee`.
-4. **Price floor.** No order accepts less than the mandate's floor price.
+4. **Price floor.** No order accepts less than the bot's floor price.
 5. **Proceeds come home.** Inbox funds can only go into the account or to the
    owner.
 6. **Owner always wins.** Revoke and exit need only the owner's signature and
@@ -183,7 +184,7 @@ Each script's hash depends only on scripts above it:
 
 Two players each build a bot and stake the same amount of ADA. The bots trade
 the same pool for a fixed time; at the bell the bot holding more ADA takes
-both stakes, minus a fee. Each bot is a Mandate account (above) with one
+both stakes, minus a fee. Each bot is a bot as above, with one
 difference: its wallet's `admin` is not the owner's key but the duel script's
 credential. Creating the wallet, changing its rules and closing it all need
 the admin, so during a duel nobody can take a stake out. The agent still
@@ -191,7 +192,7 @@ trades through the account's spender scripts.
 
 ### `duel` (mint, spend, withdraw-0, publish)
 
-`on-chain/validators/mandate/duel.ak`, logic in `on-chain/lib/mandate/duel_rules.ak`.
+`on-chain/validators/brawl/duel.ak`, logic in `on-chain/lib/brawl/duel_rules.ak`.
 
 Parameters: a one-shot seed (one script instance per duel), the wallet token
 name. It mints one thread token, `DUEL`, kept in the **duel UTxO** at its own

@@ -1,5 +1,5 @@
 /**
- * Transaction parts for a Mandate account. Each function returns the parts of
+ * Transaction parts for a bot. Each function returns the parts of
  * one transaction; a Mesh `TxBuilder` builds them with `{ payer }`, which adds
  * inputs, collateral and change. Scripts are used from reference outputs (see
  * `publishRefsParts`), which keeps every agent transaction small.
@@ -76,7 +76,7 @@ const lovelaceOf = (bag: Bag) => bag.get("lovelace") ?? 0n;
 
 // ------------------------------------------------------------ scripts
 
-function fromRef(refs: RefIndex, s: Script): PlutusScriptInput {
+export function fromRef(refs: RefIndex, s: Script): PlutusScriptInput {
   const utxo = refs.get(s.hash);
   if (!utxo) {
     throw new Error(`The ${s.name} script is not published yet (no reference output holds it)`);
@@ -213,7 +213,7 @@ export interface AgentSpendParams {
 /**
  * The validity window and new budget state of an agent spend. Both bounds sit
  * inside one budget day (the library's rule) and the upper bound is before the
- * mandate expires (the guard's rule).
+ * bot's rules expire (the guard's rule).
  */
 export function spendWindow(
   account: Account,
@@ -392,9 +392,29 @@ export function closeParts(p: {
   inbox: UTxO[];
   refs: RefIndex;
 }): PartEntry[] {
-  const { account, state } = p;
+  const { account } = p;
   return [
     guard.pubKey({ keyHash: account.keys.ownerPkh }),
+    closeWalletParts(p),
+    p.inbox.map((u) =>
+      spend.plutus({
+        utxo: u,
+        script: fromRef(p.refs, account.inbox),
+        datum: u.output.plutusData ? "inline" : "none",
+        redeemer: { data: UNIT },
+      }),
+    ),
+  ];
+}
+
+/**
+ * The wallet half of a close: spend the wallet with `Close`, burn its NFT and
+ * unregister every rule script. Who authorizes it (the owner's key, or a duel
+ * script's withdrawal) and where the funds go are up to the caller.
+ */
+export function closeWalletParts(p: { account: Account; state: WalletState; refs: RefIndex }): PartEntry[] {
+  const { account, state } = p;
+  return [
     state.spenders.map((e) =>
       certificate.stakeDeregistration({
         stake: { type: "SCRIPT", value: e.scriptHash },
@@ -412,14 +432,6 @@ export function closeParts(p: {
       redeemer: { data: walletBurnRedeemer() },
       assets: { [account.wallet.tokenName]: -1n },
     }),
-    p.inbox.map((u) =>
-      spend.plutus({
-        utxo: u,
-        script: fromRef(p.refs, account.inbox),
-        datum: u.output.plutusData ? "inline" : "none",
-        redeemer: { data: UNIT },
-      }),
-    ),
   ];
 }
 

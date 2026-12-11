@@ -4,7 +4,7 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 
 // The API is the backend's (see ../backend); in development Vite forwards
 // /api there, so the session cookie stays same-origin.
-const backend = process.env.MANDATE_BACKEND_URL ?? "http://127.0.0.1:8787";
+const backend = process.env.BRAWL_BACKEND_URL ?? "http://127.0.0.1:8787";
 
 export default defineConfig({
   plugins: [react(), nodePolyfills({ include: ["buffer", "crypto", "stream", "util", "process"], globals: { Buffer: true, process: true } })],

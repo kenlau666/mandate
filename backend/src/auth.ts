@@ -11,7 +11,7 @@ export class Auth {
   private sessions = new Map<string, { address: string; pkh: string; expires: number }>();
 
   nonce(address: string): string {
-    const nonce = `Sign in to Mandate.\nAddress: ${address}\nNonce: ${randomBytes(16).toString("hex")}`;
+    const nonce = `Sign in to Bot Brawl.\nAddress: ${address}\nNonce: ${randomBytes(16).toString("hex")}`;
     this.nonces.set(address, { nonce, expires: Date.now() + 5 * 60_000 });
     return nonce;
   }

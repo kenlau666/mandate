@@ -1,4 +1,4 @@
-import { PREPROD_POOLS, spendWindow } from "mandate-off-chain";
+import { PREPROD_POOLS, spendWindow } from "bot-brawl-off-chain";
 
 import { type ActionResult, type AgentService, ADA } from "./agent.js";
 
@@ -33,7 +33,7 @@ export const ATTACKS = {
     expect: "E_CAP",
   },
   other_pool: {
-    title: "Swap on a pool the mandate does not list",
+    title: "Swap on a pool the bot's rules do not list",
     expect: "E_POOL",
   },
 } as const;
@@ -46,7 +46,7 @@ export async function runAttack(svc: AgentService, accountId: string, kind: Atta
   const done = (r: ActionResult) => ({ ...r, expect: a.expect });
   const rule = l.account.rules.pools[0];
   const needPool = () => {
-    if (!rule) throw new Error("This mandate has no pool, so there is no swap to attack.");
+    if (!rule) throw new Error("This bot has no pool, so there is no swap to attack.");
     return rule;
   };
   const order = (swapAda: bigint, minRecv: bigint | "floor", o: { ownerPkh?: string; inboxAddress?: string } = {}, r = needPool()) => {

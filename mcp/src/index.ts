@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// MCP server for one Mandate account. It forwards each tool call to the
-// Mandate backend with the account's token (made in the web app). The backend
+// MCP server for one bot. It forwards each tool call to the
+// Bot Brawl backend with the account's token (made in the web app). The backend
 // builds the transaction; the account's on-chain rules decide. A client using
 // this server can do no more than the in-app agent can.
 //
-//   MANDATE_URL    the web app or backend, e.g. http://localhost:5173
-//   MANDATE_TOKEN  the account's token, from the web app ("Use your own agent")
+//   BRAWL_URL    the web app or backend, e.g. http://localhost:5173
+//   BRAWL_TOKEN  the account's token, from the web app ("Use your own agent")
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -20,11 +20,11 @@ export interface ToolSpec {
 export function createServer(baseUrl: string, token: string, fetchImpl: typeof fetch = fetch) {
   const base = baseUrl.replace(/\/+$/, "");
   const server = new Server(
-    { name: "mandate", version: "0.1.0" },
+    { name: "bot-brawl", version: "0.1.0" },
     {
       capabilities: { tools: {} },
       instructions:
-        "Tools of a Mandate account on Cardano: an account whose owner signed on-chain rules (daily budget, allowed pools with a price floor and a per-order cap, allowed payees, expiry). Read get_mandate first. The chain rejects anything outside the rules, with a code that says which rule.",
+        "Tools of a bot on Cardano: an account whose owner signed on-chain rules (daily budget, allowed pools with a price floor and a per-order cap, allowed payees, expiry). Read get_rules first. The chain rejects anything outside the rules, with a code that says which rule.",
     },
   );
 
@@ -32,7 +32,7 @@ export function createServer(baseUrl: string, token: string, fetchImpl: typeof f
   const loadSpecs = async () => {
     if (!specs) {
       const res = await fetchImpl(`${base}/api/tools`);
-      if (!res.ok) throw new Error(`The Mandate server answered ${res.status} for its tool list`);
+      if (!res.ok) throw new Error(`The Bot Brawl server answered ${res.status} for its tool list`);
       specs = (await res.json()) as ToolSpec[];
     }
     return specs;
@@ -47,7 +47,7 @@ export function createServer(baseUrl: string, token: string, fetchImpl: typeof f
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify(req.params.arguments ?? {}),
-    }).catch((err: unknown) => ({ ok: false, status: 0, text: async () => `The Mandate server is not reachable: ${String(err)}` }) as Response);
+    }).catch((err: unknown) => ({ ok: false, status: 0, text: async () => `The Bot Brawl server is not reachable: ${String(err)}` }) as Response);
     const text = await res.text();
     const failed = !res.ok || /"ok":\s*false/.test(text);
     return { content: [{ type: "text" as const, text }], isError: failed };
@@ -56,12 +56,12 @@ export function createServer(baseUrl: string, token: string, fetchImpl: typeof f
   return server;
 }
 
-const isMain = import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("/mandate-mcp");
+const isMain = import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("/bot-brawl-mcp");
 if (isMain) {
-  const url = process.env.MANDATE_URL ?? "http://localhost:5173";
-  const token = process.env.MANDATE_TOKEN ?? "";
+  const url = process.env.BRAWL_URL ?? "http://localhost:5173";
+  const token = process.env.BRAWL_TOKEN ?? "";
   if (!token) {
-    console.error("Set MANDATE_TOKEN to the account token from the Mandate web app.");
+    console.error("Set BRAWL_TOKEN to the account token from the Bot Brawl web app.");
     process.exit(1);
   }
   await createServer(url, token).connect(new StdioServerTransport());
