@@ -15,6 +15,8 @@ import { type Move, type MoveContext, decideMove } from "./playbook.js";
 import type { DuelRecord, DuelSide, Store } from "./store.js";
 
 const ADA = 1_000_000n;
+/** What a Minswap order holds back for its outputs' minimum ADA; it returns on fill and on cancel. */
+const ORDER_DEPOSIT = 2n * ADA;
 const SIDES: Side[] = ["a", "b"];
 /** How far past the grace the chain tip must be before the settle goes out. */
 const SETTLE_MARGIN_MS = 1000;
@@ -91,6 +93,8 @@ interface BotMem {
   /** Orders this bot cancelled, by tx hash, so their return is not called a refund. */
   cancelled: Set<string>;
   orderSeenAt: Map<string, number>;
+  /** Told the audience the order window closed. */
+  closedNoted?: boolean;
 }
 interface DuelMem {
   prices: [number, number][];
@@ -136,8 +140,8 @@ export interface DuelSnapshot {
   joinBy: number;
   lengthMs: number;
   stake: string;
-  phase: "signing" | "lobby" | "open" | "stretch" | "cutoff" | "grace" | "bell" | "over";
-  rules: { cutoffMs: number; stretchMs: number; graceMs: number; slippageBps: number; maxActions: number; feeBps: number; tieBps: number };
+  phase: "signing" | "lobby" | "open" | "stretch" | "closed" | "cutoff" | "grace" | "bell" | "over";
+  rules: { cutoffMs: number; stretchMs: number; ordersCloseMs: number; graceMs: number; slippageBps: number; maxActions: number; feeBps: number; tieBps: number };
   pool: { pair: string; ticker: string; decimals: number } | null;
   price: number | null;
   prices: [number, number][];
@@ -150,6 +154,9 @@ export interface RunnerOptions {
   tickMs?: number;
   /** How often each bot decides (a command makes it decide at once). */
   decideMs?: number;
+  /** The least time to its expiry (the bell) an order needs to fill: no new orders after
+   * bell − this. Preprod batchers skip orders with less than about 4 minutes left. */
+  orderLifeMs?: number;
   llmTimeoutMs?: number;
   /** Decide with this instead of the LLM (tests). */
   decide?: (ctx: MoveContext) => Promise<Move>;
@@ -164,6 +171,7 @@ export class Runner {
   private ticking = false;
   readonly tickMs: number;
   readonly decideMs: number;
+  readonly orderLifeMs: number;
 
   constructor(
     readonly arena: Arena,
@@ -173,8 +181,9 @@ export class Runner {
     readonly house: House,
     private opts: RunnerOptions = {},
   ) {
-    this.tickMs = opts.tickMs ?? (arena.mode === "fake" ? 2000 : 20_000);
-    this.decideMs = opts.decideMs ?? (arena.mode === "fake" ? 12_000 : 25_000);
+    this.tickMs = opts.tickMs ?? (arena.mode === "fake" ? 2000 : 10_000);
+    this.decideMs = opts.decideMs ?? (arena.mode === "fake" ? 12_000 : 15_000);
+    this.orderLifeMs = opts.orderLifeMs ?? (arena.mode === "fake" ? 0 : 5 * 60_000);
   }
 
   start() {
@@ -469,6 +478,8 @@ export class Runner {
       // Keep the bot token (previewSettle strips it by its name).
       for (const a of bot.utxo.output.amount) if (a.unit !== "lovelace" && !bot.tokens.some((t) => t.unit === a.unit) && BigInt(a.quantity) === 1n) add(a.unit, 1n);
       for (const o of bot.orders) {
+        // The order's deposit comes back whether it fills or is cancelled; its batcher fee is spent on a fill.
+        add("lovelace", ORDER_DEPOSIT);
         if (o.direction === "buy") add("lovelace", o.amountIn);
         else if (unit) add(unit, o.amountIn);
       }
@@ -551,7 +562,16 @@ export class Runner {
       );
       return;
     }
-    if (phase === "cutoff" || phase === "grace" || phase === "bell" || now < b.nextDecisionAt || actionsLeft <= 0) return;
+    if (phase === "closed" && !b.closedNoted) {
+      b.closedNoted = true;
+      this.event({
+        duelId: d.id,
+        side,
+        kind: "info",
+        title: `Orders closed: one placed now couldn't fill before the bell. ${bot.orders.length ? "My pending order can still fill; " : ""}${this.totalTokens(view, bot) > 0n ? "my tokens count at the bell's price." : "holding my ADA to the bell."}`,
+      });
+    }
+    if (phase === "closed" || phase === "cutoff" || phase === "grace" || phase === "bell" || now < b.nextDecisionAt || actionsLeft <= 0) return;
 
     b.thinking = true;
     b.nextDecisionAt = now + this.decideMs;
@@ -563,11 +583,17 @@ export class Runner {
     );
   }
 
-  private phase(view: DuelView, now: number): "open" | "stretch" | "cutoff" | "grace" | "bell" {
+  /** When new orders stop, before the bell: the arena's cutoff, or earlier when a DEX order needs longer to fill. */
+  private ordersCloseMs(terms: DuelView["terms"]): number {
+    return Math.max(terms.rules.cutoffMs, this.orderLifeMs);
+  }
+
+  private phase(view: DuelView, now: number): "open" | "stretch" | "closed" | "cutoff" | "grace" | "bell" {
     const bell = view.bell ?? Infinity;
     if (now >= bell + view.terms.graceMs) return "bell";
     if (now >= bell) return "grace";
     if (now >= bell - view.terms.rules.cutoffMs) return "cutoff";
+    if (now >= bell - this.ordersCloseMs(view.terms)) return "closed";
     if (now >= bell - view.terms.rules.stretchMs) return "stretch";
     return "open";
   }
@@ -584,7 +610,8 @@ export class Runner {
     const tokens = Number(this.totalTokens(view, bot)) / dec;
     const now = this.arena.now();
     const phase = this.phase(view, now);
-    if (phase === "bell" || phase === "cutoff" || phase === "grace") return;
+    if (phase === "bell" || phase === "cutoff" || phase === "grace" || phase === "closed") return;
+    const ordersCloseIn = Math.max(0, ((view.bell ?? now) - this.ordersCloseMs(view.terms) - now) / 1000);
     const ctx: MoveContext = {
       agentName: rec.agentName,
       playbook: pb?.playbook ?? "Trade carefully; protect the stake.",
@@ -593,6 +620,7 @@ export class Runner {
       command: this.store.lastCommand(d.id, side)?.text,
       phase,
       secondsLeft: ((view.bell ?? now) - now) / 1000,
+      ordersCloseIn,
       ticker: info?.ticker ?? "tokens",
       ada: Number(bot.lovelace) / 1e6,
       tokens,
@@ -877,6 +905,7 @@ export class Runner {
       rules: {
         cutoffMs: terms?.rules.cutoffMs ?? 60_000,
         stretchMs: terms?.rules.stretchMs ?? 0,
+        ordersCloseMs: terms ? this.ordersCloseMs(terms) : Math.max(60_000, this.orderLifeMs),
         graceMs: terms?.graceMs ?? 120_000,
         slippageBps: terms?.rules.slippageBps ?? 300,
         maxActions: terms?.maxActions ?? 12,

@@ -80,8 +80,9 @@ export interface DuelSnapshot {
   joinBy: number;
   lengthMs: number;
   stake: string;
-  phase: "signing" | "lobby" | "open" | "stretch" | "cutoff" | "grace" | "bell" | "over";
-  rules: { cutoffMs: number; stretchMs: number; graceMs: number; slippageBps: number; maxActions: number; feeBps: number; tieBps: number };
+  phase: "signing" | "lobby" | "open" | "stretch" | "closed" | "cutoff" | "grace" | "bell" | "over";
+  /** ordersCloseMs: new orders stop this long before the bell (on preprod a DEX order needs ~5 minutes to fill). */
+  rules: { cutoffMs: number; stretchMs: number; ordersCloseMs?: number; graceMs: number; slippageBps: number; maxActions: number; feeBps: number; tieBps: number };
   pool: { pair: string; ticker: string; decimals: number } | null;
   price: number | null;
   prices: [number, number][];

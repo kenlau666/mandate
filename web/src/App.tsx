@@ -12,7 +12,8 @@ import { type Connected, walletsInstalled } from "./owner";
 import { type Player, connectCip30, demoPlayer, forgetDemoWallet, forgetTestWallet, hasDemoWallet, savedTestWallet, testPlayer, testWallets } from "./player";
 import { Rescue } from "./Rescue";
 import { CORNER, Robot } from "./Robot";
-import { setSfx, sfx, sfxOn } from "./sfx";
+import { music } from "./music";
+import { justUnlocked, musicOn, setMusic, setSfx, sfx, unlock, useAudioStatus } from "./sfx";
 
 /** Hash routes, so a challenge link works on any static host. */
 function useRoute() {
@@ -34,7 +35,6 @@ export function App() {
   const [player, setPlayer] = useState<Player | null>(null);
   const [me, setMe] = useState<{ address: string; pkh: string } | null>(null);
   const [error, setError] = useState("");
-  const [sound, setSound] = useState(sfxOn());
   const { parts, query, go } = useRoute();
 
   // One sign-in per address at a time: in dev, React mounts twice and the
@@ -83,6 +83,11 @@ export function App() {
     else if (hasDemoWallet()) void use(() => demoPlayer());
   }, [use]);
 
+  // Garage and title screens get the calm loop; the duel page picks its own.
+  useEffect(() => {
+    if (parts[0] !== "duel") music(parts[0] === "v1" || parts[0] === "rescue" ? null : "menu");
+  }, [parts[0]]);
+
   const down = status === "down";
   const mode = status && status !== "down" ? status.arena?.mode ?? "off" : "off";
   const llmReady = status !== null && status !== "down" && status.llm.ready;
@@ -123,17 +128,7 @@ export function App() {
           <small>AI TRADING BOTS · HEAD TO HEAD · CARDANO</small>
         </button>
         <div className="top-right">
-          <button
-            className="pill sound"
-            onClick={() => {
-              setSfx(!sound);
-              setSound(!sound);
-              if (!sound) setTimeout(() => sfx.coin(), 50);
-            }}
-            title="Sound effects"
-          >
-            {sound ? "♪ SOUND ON" : "♪ SOUND OFF"}
-          </button>
+          <SoundPills />
           {status && status !== "down" && (
             <span className="pill">
               <span className={`led ${mode === "off" ? "off" : ""}`} />
@@ -178,11 +173,56 @@ export function App() {
       )}
 
       <main>{body}</main>
+      {parts[0] === "duel" && <SoundGate />}
       <footer>
         Cardano preprod · Minswap V2 · <button className="link" onClick={() => go("#/v1")}>v1 smart-wallet bots</button> ·{" "}
         <button className="link" onClick={() => go("#/rescue")}>exit a v1 bot without the server</button>
       </footer>
     </div>
+  );
+}
+
+/** SOUND (everything) and MUSIC toggles. While the browser still has audio locked, SOUND reads "TAP FOR SOUND". */
+function SoundPills() {
+  const status = useAudioStatus();
+  const [m, setM] = useState(musicOn());
+  return (
+    <>
+      <button
+        className={`pill sound snd-${status}`}
+        onClick={() => {
+          if (status === "locked" || justUnlocked()) unlock();
+          else setSfx(status === "off");
+          setTimeout(() => sfx.coin(), 80);
+        }}
+        title="Sound effects, announcer and music"
+      >
+        {status === "off" ? "♪ SOUND OFF" : status === "locked" ? "♪ TAP FOR SOUND" : "♪ SOUND ON"}
+      </button>
+      {status !== "off" && (
+        <button
+          className={`pill sound ${m ? "" : "muted"}`}
+          onClick={() => {
+            setMusic(!m);
+            setM(!m);
+          }}
+          title="Background music"
+        >
+          {m ? "♫ MUSIC ON" : "♫ MUSIC OFF"}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** In the arena, a big button while sound is locked: a tab opened from a link is silent until the first click. */
+function SoundGate() {
+  const status = useAudioStatus();
+  if (status !== "locked") return null;
+  return (
+    <button className="sound-gate" onClick={() => (unlock(), setTimeout(() => sfx.coin(), 80))}>
+      ♪ PRESS FOR SOUND
+    </button>
   );
 }
 

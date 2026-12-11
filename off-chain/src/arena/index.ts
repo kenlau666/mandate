@@ -799,7 +799,10 @@ export async function buildTrade(p: {
 
   // The orders, each taken out of the pot.
   const batcherFee = ORDER_BATCHER_FEE < t.maxBatcherFee ? ORDER_BATCHER_FEE : t.maxBatcherFee;
-  const expiresAt = second(duel.bell - Math.max(t.rules.cutoffMs, 30_000));
+  // At the bell, the latest the arena allows: preprod batchers skip an order with less
+  // than about 4 minutes to its expiry, so every second of life counts. The runner
+  // cancels what is still open at the cutoff.
+  const expiresAt = second(duel.bell);
   const reserve = 3_000_000n; // the continuation's minimum ADA plus the fee
   const orderOuts: { value: Record<string, bigint>; datum: Data }[] = [];
   const left = new Map(pot);

@@ -8,8 +8,8 @@ import { CORNER, Robot } from "./Robot";
 import { sfx } from "./sfx";
 
 const STAKES = [10, 25, 50, 100];
-/** Preprod batchers take about a minute a fill: real duels need 8 minutes or more for 2–3 trades. */
-const LENGTHS = { fake: [3, 5, 10], real: [8, 10, 15] };
+/** Preprod batchers fill an order only with about 5 minutes left to its expiry (the bell), so new orders close 5 minutes before the bell: a 15-minute round leaves 10 minutes of trading. */
+const LENGTHS = { fake: [3, 5, 10], real: [10, 15, 20] };
 
 /** Step 2: open a duel with one of your agents (one wallet signature). */
 export function Fight(p: { agentId: string; player: Player; mode: "fake" | "real" | "off"; onOpened: (duelId: string) => void; onBack: () => void }) {
@@ -89,7 +89,7 @@ export function Fight(p: { agentId: string; player: Player; mode: "fake" | "real
         <ul className="rules-list">
           <li>▸ Highest score at the bell wins: ADA plus tokens at the pool's sell price. The winner takes both bots, ADA and every token (3% house cut on the ADA). Within 0.5%? A draw: each bot goes home.</li>
           <li>▸ Holding tokens at the bell is fine: they count at what they'd sell for.</li>
-          <li>▸ Last 60 s: no new orders. After the bell, 2 minutes of grace to cancel and merge, then the settle.</li>
+          <li>▸ {p.mode === "real" ? "Last 5 minutes: no new orders (a DEX order needs that long to fill)." : "Last 60 s: no new orders."} After the bell, 2 minutes of grace to cancel and merge, then the settle.</li>
           <li>▸ Your bot pays its own network fees. Nobody shows up within an hour? Your stake comes home.</li>
           {p.mode === "fake" && <li className="warn-text">▸ Practice arena: no real tADA moves.</li>}
         </ul>

@@ -30,14 +30,18 @@ async function player() {
 }
 
 /** A backend on the fake arena with its own clock, two signed-in players and a tick. */
-async function rig(fillMs: [number, number], decide: (ctx: MoveContext) => Promise<{ action: "buy" | "sell" | "cancel" | "hold"; pct: number; reason: string; by: "llm" | "rules" }>) {
+async function rig(
+  fillMs: [number, number],
+  decide: (ctx: MoveContext) => Promise<{ action: "buy" | "sell" | "cancel" | "hold"; pct: number; reason: string; by: "llm" | "rules" }>,
+  orderLifeMs?: number,
+) {
   settings.llm.baseURL = ""; // no LLM: the rules decide
   let t = Date.now();
   const store = new Store(temp());
   const keystore = new Keystore("test", temp());
   const arena = fakeArena(chain, { now: () => t, seed: 11, blockMs: 1000, fillMs, lengthMs: 4 * 60_000 });
   const house = await loadHouse(store, keystore, chain);
-  const runner = new Runner(arena, store, keystore, chain, house, { decide, decideMs: 6000 });
+  const runner = new Runner(arena, store, keystore, chain, house, { decide, decideMs: 6000, orderLifeMs });
   const { app } = createApp(chain, store, keystore, { arena, runner, house });
 
   const signIn = async () => {
@@ -267,9 +271,49 @@ describe("a whole duel through the API and the runner (fake arena, fast clock)",
     expect(a.orders.length).toBe(1);
     // The marked UTxO alone is down by the order; the live score still counts the order's ADA.
     expect(Number(a.lovelace) / 1e6).toBeLessThan(20);
-    expect(a.scoreAda).toBeGreaterThan(Number(a.lovelace) / 1e6 + Number(a.orders[0].amountIn) / 1e6 - 0.01);
+    // …and its 2 ADA deposit, which comes back either way.
+    expect(a.scoreAda).toBeCloseTo(Number(a.lovelace) / 1e6 + Number(a.orders[0].amountIn) / 1e6 + 2, 2);
     // 25 ADA staked, 7.2 kept for fees and deposits: 17.8 free before the first buy.
     expect(seen[0].freeAda).toBeCloseTo(17.8, 1);
+  }, 60_000);
+
+  it("closes new orders when one could no longer fill before the bell, and tells the AI when", async () => {
+    // A 4-minute round where an order needs 3 minutes to its expiry (the bell): orders close after 1 minute.
+    const seen: MoveContext[] = [];
+    const { app, alice, bob, tick } = await rig(
+      [3000, 3000],
+      async (ctx) => {
+        if (ctx.agentName === "Alpha") seen.push(ctx);
+        // Alpha wants to trade every time it is asked: buy, then sell what it has.
+        return ctx.agentName === "Alpha" && ctx.pendingOrders === 0
+          ? { action: ctx.tokens > 0 ? "sell" : "buy", pct: 50, reason: "Trading.", by: "rules" }
+          : { action: "hold", pct: 0, reason: "Waiting.", by: "rules" };
+      },
+      3 * 60_000,
+    );
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Trade.", style: "momentum", aggression: 3 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(2000);
+    const live = (await (await app.request(`/api/duels/${open.duelId}`)).json()).snapshot;
+    expect(live.rules.ordersCloseMs).toBe(3 * 60_000);
+    const closesAt = live.bell - 3 * 60_000;
+    await tick(5 * 60_000);
+    const { events } = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    // The AI was asked only while orders were open, and told how long it had.
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[0].ordersCloseIn).toBeGreaterThan(40);
+    expect(seen[0].ordersCloseIn).toBeLessThanOrEqual(60);
+    expect(seen.every((c) => (c.ordersCloseIn ?? 0) > 0)).toBe(true);
+    // Every order went in before the window closed; then each bot said so once.
+    const orders = events.filter((e: any) => e.side === "a" && /^(Buy|Sell) order/.test(e.title));
+    expect(orders.length).toBeGreaterThan(0);
+    expect(orders.every((e: any) => e.at < closesAt)).toBe(true);
+    expect(events.filter((e: any) => e.side === "a" && /^Orders closed/.test(e.title)).length).toBe(1);
   }, 60_000);
 
   it("waits for the chain tip to pass the grace before settling, so the node takes it the first time", async () => {

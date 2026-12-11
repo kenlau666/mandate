@@ -7,7 +7,9 @@ import { Confetti, useAnnouncer, useBursts, useFloaters, useShake } from "./fx";
 import { explorerTx } from "./owner";
 import type { Player } from "./player";
 import { CORNER, type Mood, Robot } from "./Robot";
-import { sfx } from "./sfx";
+import { music } from "./music";
+import { say } from "./audio";
+import { sfx, useAudioStatus } from "./sfx";
 
 const COMMANDS = [
   { text: "Sell everything", label: "DUMP IT!", icon: "A", tone: "red" },
@@ -56,12 +58,42 @@ export function DuelPage(p: { id: string; player: Player | null; me: { pkh: stri
     };
   }, [p.id]);
 
+  // "Here comes a new challenger!" for the corner that was waiting (and anyone
+  // watching): the duel leaves the lobby because someone accepted.
+  const prevState = useRef<string | null>(null);
+  const [arrival, setArrival] = useState(false);
+  const viewerSide: Side | null = snap && p.me ? (snap.sides.a?.ownerPkh === p.me.pkh ? "a" : snap.sides.b?.ownerPkh === p.me.pkh ? "b" : null) : null;
+  useEffect(() => {
+    const prev = prevState.current;
+    prevState.current = snap?.state ?? null;
+    if (prev === "lobby" && (snap?.state === "signing" || snap?.state === "live") && viewerSide !== "b") {
+      setArrival(true);
+      sfx.challenger();
+      setTimeout(() => setArrival(false), 3200);
+    }
+  }, [snap?.state]);
+
   if (error) return <div className="banner error">{error}</div>;
   if (!snap || !brief) return <div className="loading">LOADING THE RING<span className="dots" /></div>;
 
-  const mySide: Side | null = p.me ? (snap.sides.a?.ownerPkh === p.me.pkh ? "a" : snap.sides.b?.ownerPkh === p.me.pkh ? "b" : null) : null;
+  const mySide = viewerSide;
   const state = snap.state;
-  if (state === "signing" || state === "lobby") return <Lobby snap={snap} mySide={mySide} player={p.player} me={p.me} mode={p.mode} go={p.go} />;
+  const arrivalBanner = arrival && (
+    <div className="challenger-flash" role="alert">
+      <div className="new-challenger">
+        <div className="nc-text" data-text="HERE COMES A NEW CHALLENGER!">
+          HERE COMES A NEW CHALLENGER!
+        </div>
+      </div>
+    </div>
+  );
+  if (state === "signing" || state === "lobby")
+    return (
+      <>
+        {arrivalBanner}
+        <Lobby snap={snap} mySide={mySide} player={p.player} me={p.me} mode={p.mode} go={p.go} />
+      </>
+    );
   if (state === "cancelled" || state === "cancelling" || state === "abandoned" || state === "lost") {
     return (
       <section className="nofight">
@@ -79,7 +111,12 @@ export function DuelPage(p: { id: string; player: Player | null; me: { pkh: stri
       </section>
     );
   }
-  return <Arena snap={snap} events={events} mySide={mySide} offset={offset} live={live} go={p.go} />;
+  return (
+    <>
+      {arrivalBanner}
+      <Arena snap={snap} events={events} mySide={mySide} offset={offset} live={live} go={p.go} />
+    </>
+  );
 }
 
 // ------------------------------------------------------------ lobby
@@ -95,9 +132,16 @@ function Lobby(p: { snap: DuelSnapshot; mySide: Side | null; player: Player | nu
   const link = challengeLink(s.id);
   const challenged = p.mySide !== "a";
 
+  // The challenged player hears the sting when the screen appears, or on their
+  // first click if the browser still had sound locked.
+  const status = useAudioStatus();
+  const stung = useRef(false);
   useEffect(() => {
-    if (challenged && s.state === "lobby") sfx.challenger();
-  }, [challenged, s.state]);
+    if (!challenged || s.state !== "lobby" || status !== "on" || stung.current) return;
+    stung.current = true;
+    sfx.challenger();
+  }, [challenged, s.state, status]);
+  useEffect(() => music("battle", 0), []);
 
   if (!challenged) {
     return (
@@ -248,7 +292,8 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
   const left = bell - now;
   const over = ["settling", "settled"].includes(s.state);
   const graceMs = s.rules.graceMs ?? 0;
-  const phase: Phase = over ? "over" : left <= -graceMs ? "bell" : left <= 0 ? "grace" : left <= s.rules.cutoffMs ? "cutoff" : left <= s.rules.stretchMs ? "stretch" : "open";
+  const closeMs = Math.max(s.rules.cutoffMs, s.rules.ordersCloseMs ?? 0);
+  const phase: Phase = over ? "over" : left <= -graceMs ? "bell" : left <= 0 ? "grace" : left <= closeMs ? "cutoff" : left <= s.rules.stretchMs ? "stretch" : "open";
   const { node: announcer, announce } = useAnnouncer();
   const { ref: stageRef, shake } = useShake<HTMLDivElement>();
   const fx = { a: useFighterFx(), b: useFighterFx() };
@@ -277,7 +322,7 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
       if (!side) {
         if (e.kind === "settle") {
           announce("K.O.!", { tone: "red", ms: 2200 });
-          sfx.bell();
+          sfx.ko(s.result?.outcome === "tie");
           shake(true);
         }
         continue;
@@ -289,7 +334,9 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
         flash(side, "attack");
         f.burst("sparks");
         f.float(buy ? "BUY!" : sell ? "SELL!" : "CANCEL!", buy ? "cyan" : sell ? "pink" : "white");
-        sfx.zap();
+        if (buy) sfx.buy();
+        else if (sell) sfx.sell();
+        else sfx.cancel();
         shake(false);
       } else if (e.kind === "fill") {
         const m = /(bought|sold) ([\d,]+) \w+.*?([\d.,]+) ADA/.exec(e.title);
@@ -300,7 +347,7 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
         } else {
           f.burst("coins");
           f.float(m ? (m[1] === "bought" ? `+${m[2]} MIN` : `+${m[3]} ADA`) : "FILLED!", "gold");
-          sfx.coin();
+          sfx.fill();
         }
       } else if (e.kind === "skip") {
         flash(side, "hit");
@@ -313,6 +360,7 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
         sfx.shout();
       } else if (e.kind === "merge") {
         f.float("MERGED", "cyan");
+        sfx.merge();
       } else if (e.kind === "error") {
         flash(side, "hit");
       }
@@ -327,9 +375,9 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
     if (prev === null) {
       if (phase === "open" && s.bell && now - (s.bell - s.lengthMs) < 10_000) {
         announce("ROUND 1", { tone: "white", ms: 1100 });
+        sfx.roundStart();
         setTimeout(() => {
           announce("FIGHT!", { tone: "red" });
-          sfx.fight();
           shake(true);
         }, 1100);
       }
@@ -341,10 +389,10 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
       shake(false);
     } else if (phase === "cutoff") {
       announce("LAST CALL!", { sub: "NO MORE ORDERS", tone: "pink", ms: 2200 });
-      sfx.whoosh();
+      sfx.lastCall();
     } else if (phase === "grace") {
       announce("DING DING DING!", { sub: "GRACE: CANCEL & MERGE, THEN THE JUDGES SCORE", tone: "gold", ms: 2600 });
-      sfx.bell();
+      sfx.grace();
       shake(true);
     } else if (phase === "bell") {
       announce("SCORING!", { sub: "ADA + TOKENS AT THE POOL PRICE", tone: "white", big: false, ms: 2000 });
@@ -358,9 +406,29 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
     const sec = Math.ceil(left / 1000);
     if (sec <= 10 && sec > 0 && sec !== lastTick.current) {
       lastTick.current = sec;
-      sfx.tick();
+      if (sec === 10) say("Ten seconds!", { rate: 1.05 });
+      if (sec <= 3) sfx.beep();
+      else sfx.tick();
     }
   }, [now]);
+
+  // The music follows the round: full tilt while trading, faster in the last
+  // minute, just the beat during the grace, silent once it's over.
+  useEffect(() => {
+    if (phase === "over") music(null);
+    else if (phase === "grace" || phase === "bell") music("battle", 0);
+    else music("battle", phase === "cutoff" ? 2 : 1);
+  }, [phase]);
+
+  // A bot starts thinking: a little computer burble, so quiet stretches still sound alive.
+  const thinkingA = s.sides.a?.thinking ?? false;
+  const thinkingB = s.sides.b?.thinking ?? false;
+  useEffect(() => {
+    if (thinkingA && !over) sfx.think();
+  }, [thinkingA]);
+  useEffect(() => {
+    if (thinkingB && !over) sfx.think();
+  }, [thinkingB]);
 
   // Lead changes.
   const leader = useMemo<Side | null>(() => {
@@ -373,6 +441,7 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
     prevLeader.current = leader;
     if (!over && prev && leader && prev !== leader) {
       announce("LEAD CHANGE!", { sub: `${s.sides[leader]?.agentName} TAKES IT`, tone: leader === "a" ? "pink" : "cyan", big: false, ms: 1600 });
+      sfx.leadChange(s.sides[leader]?.agentName);
       shake(false);
     }
   }, [leader]);
@@ -479,14 +548,15 @@ function PhaseRail({ snap, now, phase }: { snap: DuelSnapshot; now: number; phas
   const bell = snap.bell ?? now;
   const start = bell - snap.lengthMs;
   const pct = (t: number) => Math.min(100, Math.max(0, ((t - start) / snap.lengthMs) * 100));
-  const stretch = pct(bell - Math.max(snap.rules.stretchMs, snap.rules.cutoffMs));
-  const cutoff = pct(bell - snap.rules.cutoffMs);
+  const closeMs = Math.max(snap.rules.cutoffMs, snap.rules.ordersCloseMs ?? 0);
+  const stretch = pct(bell - Math.max(snap.rules.stretchMs, closeMs));
+  const cutoff = pct(bell - closeMs);
   return (
     <div className="rail">
       <div className={`seg open ${phase === "open" ? "on" : ""}`} style={{ width: `${stretch}%` }}>
         <span>TRADE</span>
       </div>
-      {snap.rules.stretchMs > snap.rules.cutoffMs && (
+      {snap.rules.stretchMs > closeMs && (
         <div className={`seg stretch ${phase === "stretch" ? "on" : ""}`} style={{ width: `${cutoff - stretch}%` }}>
           <span>SELL ONLY</span>
         </div>
@@ -766,7 +836,17 @@ function Result({ snap, mySide, go }: { snap: DuelSnapshot; mySide: Side | null;
   useEffect(() => {
     if (played.current) return;
     played.current = true;
-    setTimeout(() => (lost ? sfx.lose() : sfx.win()), 900);
+    music(null);
+    setTimeout(() => {
+      if (lost) {
+        sfx.lose();
+        say("You lose. Continue?", { delay: 1300 });
+      } else if (r.outcome === "tie") {
+        sfx.win();
+        say("It's a draw! Everybody gets paid.", { delay: 900 });
+      } else sfx.payday(won ? "You win! Payday!" : `${winner?.agentName ?? "The winner"} wins!`);
+    }, 1400);
+    setTimeout(() => music("menu"), 9000);
   }, []);
   const headline = r.outcome === "tie" ? "TOO CLOSE TO CALL" : won ? "YOU WIN!" : lost ? "YOU LOSE" : `${winner?.agentName.toUpperCase()} WINS!`;
   const mine = mySide ? snap.sides[mySide] : null;

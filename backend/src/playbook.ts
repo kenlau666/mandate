@@ -53,8 +53,9 @@ async function askJson(system: string, user: string, schemaName: string, schema:
 const RULES_OF_THE_GAME = [
   "Bot Brawl: two AI trading bots each start with the same stake of ADA and trade one Minswap pool (ADA/MIN) for a few minutes.",
   "At the bell each bot scores its ADA plus what its tokens would fetch sold all at once to the pool (after the pool fee and price impact). The higher score wins: the winner takes both bots, ADA and every token, less 3% of the ADA. Within 0.5% of the stake it is a tie.",
-  "In the last 60 s no new orders; orders still unfilled then are cancelled. Each bot has 12 actions (an order, a cancel or a merge of fills).",
-  "Every order costs about 2.8 ADA (network fee plus the DEX batcher's 2 ADA), so overtrading loses; a token bought on a rising price can win.",
+  "New orders stop before the bell: on the real chain about 5 minutes before, since a DEX order needs that long to fill. Orders still unfilled 60 s before the bell are cancelled. Each bot has 12 actions (an order, a cancel or a merge of fills); a trade takes two (the order, then merging its fill).",
+  "Every order costs about 2.8 ADA (network fee plus the DEX batcher's 2 ADA), so trading on noise loses; a token bought on a rising price can win.",
+  "The crowd came for a fight: while orders are open, act whenever you have a reason (a trend, a dip, a reversal, a profit to take, your player's command) rather than sitting out the round.",
 ].join(" ");
 
 export function clampDraft(raw: Partial<PlaybookDraft>, words: string): PlaybookDraft {
@@ -135,6 +136,8 @@ export interface MoveContext {
   command?: string;
   phase: "open" | "stretch" | "cutoff";
   secondsLeft: number;
+  /** Seconds until new orders close (a DEX order needs time to fill before the bell). */
+  ordersCloseIn?: number;
   ticker: string;
   ada: number;
   tokens: number;
@@ -188,6 +191,9 @@ export async function decideMove(ctx: MoveContext, timeoutMs = 45_000): Promise<
   const user = [
     ctx.command ? `PLAYER COMMAND: "${ctx.command}"` : "No command from your player.",
     `Phase: ${ctx.phase === "open" ? "open (buy or sell)" : ctx.phase === "stretch" ? "final stretch: sell only" : "cutoff: no orders allowed"}; ${Math.round(ctx.secondsLeft)} s to the bell.`,
+    ctx.ordersCloseIn !== undefined
+      ? `New orders close in ${Math.round(ctx.ordersCloseIn)} s; after that you hold what you have to the bell (tokens count at the bell's price, so there is no need to sell out). Room for about ${Math.max(0, Math.floor((ctx.actionsLeft - 2) / 2))} more trades.`
+      : "",
     `You hold ${ctx.ada.toFixed(2)} ADA and ${ctx.tokens.toFixed(0)} ${ctx.ticker} (worth about ${ctx.tokenValueAda.toFixed(2)} ADA now; they score at the pool's price at the bell).`,
     ctx.freeAda !== undefined
       ? `Free ADA a buy can spend: ${Math.max(0, ctx.freeAda).toFixed(2)} (the other ${Math.max(0, ctx.ada - ctx.freeAda).toFixed(2)} ADA stays for the order's fees and deposits). A buy's pct is of this free ADA: to spend X ADA, pct = X / ${Math.max(0, ctx.freeAda).toFixed(2)} × 100; "all in" is 100.`

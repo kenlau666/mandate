@@ -569,3 +569,24 @@ footer { position: relative; }
 .page:not(.classic) footer { font-size: 18px; color: var(--mut); border-top: 4px solid var(--slot); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+
+/* ---- sound: locked-audio prompts and the challenger flash */
+.pill.sound.snd-locked { color: var(--gold); border-color: var(--gold); animation: blink 0.9s steps(2) infinite; }
+.pill.sound.muted { color: var(--mut); }
+.page > .sound-gate, .sound-gate {
+  position: fixed; right: 18px; bottom: 18px; z-index: 60; cursor: pointer;
+  font-family: var(--px); font-size: 12px; letter-spacing: 1px; color: var(--ink0, #0A0618);
+  background: var(--gold); border: 4px solid #fff; padding: 14px 16px;
+  box-shadow: 6px 6px 0 var(--a), 0 0 0 4px var(--ink0, #0A0618);
+  animation: gate-pulse 1s steps(2) infinite;
+}
+.sound-gate:hover { background: #fff; }
+@keyframes gate-pulse { 50% { translate: 0 -4px; box-shadow: 6px 10px 0 var(--a), 0 0 0 4px var(--ink0, #0A0618); } }
+.challenger-flash {
+  position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255, 59, 92, 0.18) 0 6px, transparent 6px 12px);
+  animation: cf-in 3.2s steps(8) forwards;
+}
+.challenger-flash .new-challenger { width: 100%; box-shadow: 0 0 0 6px var(--ink0, #0A0618); }
+.challenger-flash .nc-text { font-size: clamp(18px, 4vw, 44px); padding: 34px 10px; }
+@keyframes cf-in { 0% { opacity: 0; } 6% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }

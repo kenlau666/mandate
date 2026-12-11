@@ -129,3 +129,31 @@ so two tabs are two players; fake txs are "signed" by adding the key hash.
 - **Resubmits that already landed**: a refusal saying the inputs are spent ("already been included") counts as success. Retryable refusals (validity interval, spent or missing inputs, low fee) stay out of the play-by-play; the next tick tries again. Other errors show a short line (`errText`), never the node's raw JSON.
 - **Sign-in**: the backend keeps up to 5 unexpired nonces per address, and each signs in once; the web runs one sign-in per address at a time (React dev mode mounts twice).
 - **Token value**: the snapshot's `tokenValueAda` is the tokens at the pool's sell price (the score minus the bot's ADA), so the health bar and the "holding" line agree.
+
+## Sound and music (11 Dec)
+
+Every sound is made in the browser: WebAudio for effects and music, the browser's speech synthesis for the announcer. There are no audio files, and the music and the challenger sting are our own.
+
+- **Engine** (`web/src/audio.ts`): one context, an effects bus and a music bus into a compressor. Browsers allow audio only after a gesture, so every click or key tries to unlock it. Until then the header reads "♪ TAP FOR SOUND" and the duel page shows a "PRESS FOR SOUND" button. A tab opened from a challenge link is silent until that first click, which is why the first live test heard nothing.
+- **Toggles**: SOUND turns off effects, voice and music, and suspends the context. MUSIC turns off only the music. Both are kept in `localStorage` (`brawl.sfx`, `brawl.music`).
+- **Music** (`web/src/music.ts`): two original chiptune loops on a step sequencer. The calm menu loop plays on the title and garage screens. The battle loop plays on the duel page: just the beat while waiting in the lobby and during the grace, the full band while trading, faster with more hi-hats in the last minute (cutoff), and nothing on the result. Music pauses while the tab is hidden.
+- **Challenger**: a siren, a hit, a crowd swell and the announcer saying "Here comes a new challenger!". It plays for the challenged player when the challenge screen appears (or on their first click if sound was locked). It plays for the waiting corner and spectators when the duel leaves the lobby, with a full-screen flash.
+- **The round**:
+  - start: two beeps, "Round one… Fight!", and a crowd roar;
+  - buy order: a rising laser; sell order: a falling one; cancel: a down blip;
+  - fill: a till ring, coins and a cheer;
+  - refund or blocked: a thud and a crowd "ohh";
+  - shout: a chime; merge: a blip;
+  - a bot starts thinking: a quiet burble;
+  - lead change: a riser, an "ooh" and "NAME takes the lead!" (the voice at most every 12 s);
+  - cutoff: "Last call!"; ten seconds before the bell, "Ten seconds!", then ticks, with the last three as beeps;
+  - bell: "Ding ding ding!" and a roar.
+- **The end**: the settle plays a boom, the bell, a roar and "K.O.!" ("Draw!" on a tie). On the result: payday (a coin cascade, a fanfare, a cheer and "You win! Payday!" or "NAME wins!"); "You lose. Continue?" when you lost. The menu loop comes back after 9 s.
+
+## Order window (11 Dec): orders need about 5 minutes to fill
+
+- **Finding.** Preprod Minswap batchers skip an order with less than about 4 minutes to its expiry when they build a batch, and refund it after it expires (less the 0.5 tADA tip). Tested from summer with four 50 MIN sells expiring 2–5 minutes out: one batch filled only the one with 2 min 54 s left at its block (4 min 39 s after the batch's validity start) and skipped the one with 1 min 54 s left. Sells were never refused as such: the bots sold late in the round.
+- **Expiry at the bell.** `buildTrade` sets each order's expiry to the bell (the arena allows `expires_at <= bell`), not bell − cutoff.
+- **Orders close early.** The runner's `orderLifeMs` (5 minutes on the real chain, 0 in the fake) closes new orders at bell − max(cutoff, `orderLifeMs`): a new phase `closed` in which bots don't decide, each bot says once that orders are closed, and pending orders may still fill. At the cutoff the runner still cancels what is unfilled. The snapshot's `rules.ordersCloseMs` drives the duel page's LOCKED segment and its "Last call!".
+- **More trading.** The AI is told how many seconds are left before orders close and how many trades it has room for, and is nudged to act whenever it has a reason. Real duels tick every 10 s (was 20) and decide every 15 s (was 25). Real rounds are 10, 15 or 20 minutes, 15 by default (was 8, 10, 15).
+- **Live score.** A pending order's 2 tADA deposit counts in the score, since it returns on a fill or a cancel.
