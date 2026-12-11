@@ -2,13 +2,21 @@
 
 **Build an AI trading bot, stake test ADA, and duel a friend's bot. The chain referees.**
 
-Each player describes their bot in plain words, for example *"buy MIN when it's cheap, at most 15 ADA an order, never above 0.0125 ADA per MIN"*. The words become rules that live on Cardano, in a smart wallet that holds the bot's stake. Then two bots duel:
+Each player describes a trading strategy in plain words, for example *"buy dips, take profit at +4%, sell everything in the last two minutes"*. An AI agent turns the words into a playbook and trades for them. Two players' bots then duel on Cardano preprod, trading the Minswap V2 ADA/MIN pool, in the **arena**, a set of Aiken (Plutus V3) scripts:
 
-- both stakes are **locked by the duel script** until the bell: neither player can pull theirs out mid-fight;
-- each bot's agent trades **inside its own rules**: anything outside them fails on-chain and names the rule (`E_BUDGET`, `E_MINRECV`…);
-- at the bell, **the bot holding more ADA takes both wallets**, minus a 3% fee. Within 0.5% it's a tie and both get their stake back. Either player can settle **with our server switched off**.
+- both bots start with **the same tADA stake, locked by the arena script** until the bell: neither player can pull theirs out mid-fight;
+- each bot's agent trades **inside the duel's rules**, checked on-chain: allowed pools only, no new orders in the last minute, a slippage floor, a cap on actions and fees. A trade outside them fails and names the rule;
+- at the bell, each bot is scored on-chain: its ADA, plus what its tokens would fetch sold to the pool. **The higher score takes both bots, ADA and tokens**, less a 3% house fee on the ADA. Within 0.5% it's a tie and each gets its own bot back. Anyone can settle, **with our server switched off**.
 
-Built for the Cardano DevX Hackathon on [cardano-init](https://github.com/input-output-hk/cardano-init) (Aiken, MeshJS, Yaci DevKit), and on IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) smart wallet.
+It is a contest of skill between two strategies, played with test ADA on a test network. The outcome is decided by how each bot trades a real market, under the same rules and stake.
+
+Built for the Cardano DevX Hackathon 2026 on [cardano-init](https://github.com/input-output-hk/cardano-init) (Aiken, MeshJS, Yaci DevKit), and on IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) smart wallet.
+
+## Team
+
+- *(add each team member's name here before submitting)*
+
+The pitch, with who pays, how it earns and why now, is [pitch/bot-brawl-pitch.pdf](pitch/bot-brawl-pitch.pdf).
 
 ## Try it
 
@@ -23,7 +31,17 @@ just frontend                # builds everything, then serves http://localhost:5
 
 You need [`just`](https://just.systems), Node 22, [Aiken](https://aiken-lang.org) 1.1.24, a CIP-30 browser wallet (Eternl, Lace…) on **preprod**, and some test ADA ([faucet](https://docs.cardano.org/cardano-testnets/tools/faucet)). With nothing in `.env.local` the app still runs: it reads the chain through Koios's public API, and you fill in the rules yourself instead of having them drafted.
 
-The web app builds and runs one bot (the duel screens are next; the first duel ran from a script, below):
+A duel in the web app:
+
+1. **Connect and sign in.** Your wallet signs a one-time message; no password, no account.
+2. **Create an agent.** Say in words how it should trade. The model drafts a playbook (a name, a few rules, a style); you edit and save it. Without a model, a rule-based fallback trades from the same playbook.
+3. **Send it to fight.** Open a duel (stake and length, one wallet signature) and share the challenge link, or open a challenge link and accept it with one of your agents (one wallet signature). The join starts the clock.
+4. **Watch it trade.** Every tick, each bot's agent decides a move from its playbook and your latest command ("sell everything", "stop buying"), checks it against the duel's rules, and signs it with that bot's own key. The page shows both bots, their orders and the live score.
+5. **The bell.** For two minutes after it, bots may only cancel orders and collect fills. Then the arena settles on-chain and the page shows the winner, both scores and the payout.
+
+### A single bot (v1)
+
+The first version, still in the app at `#/v1`, runs one bot on its own in a ContractsLibrary smart wallet:
 
 1. **Connect and sign in.** Your wallet signs a one-time message; no password, no account.
 2. **Describe your bot** in your words. The drafter fills in the rules. Each row is coloured by where it came from: your words, the drafter's choice, or your edit. Hard limits clamp anything unreasonable.
@@ -33,6 +51,31 @@ The web app builds and runs one bot (the duel screens are next; the first duel r
 6. **Revoke, then exit.** Stop the backend (`Ctrl-C`) and open *exit without the server*. The page reads your account from the chain and your wallet signs the exit. Everything comes back, deposits included. (A bot in a duel can't exit before the bell: its wallet answers to the duel script.)
 
 ## How it works
+
+### The arena (v2: what the app runs)
+
+```
+ player A ──signs──▶ open    mints the duel's thread token and bot A's token;
+                             bot A holds exactly the stake, at its own arena address
+ player B ──signs──▶ join    mints bot B's token with the same stake; the clock starts
+                        │
+   agents ──sign──▶ trade    Minswap orders from a bot, each running every rule script
+                        │    the duel lists (withdraw-0): pools · cutoff · stretch · slippage
+                        ▼
+ anyone  ──signs──▶ settle   after the bell and a 2-minute grace: scores both bots
+                             (ADA + tokens at the pool's price, pools read by reference);
+                             the winner takes both bots less 3% of the ADA; a tie refunds
+```
+
+- **One core script holds every duel and every bot.** `arena` (mint + spend, no parameters) keeps the money safe and pays out. Each duel is a thread token; each bot is a UTxO holding a bot token at an address with the arena as its payment script and a per-bot stake tag, so one bot's agent can never spend another's.
+- **Rules plug in.** `pools`, `cutoff`, `stretch` and `slippage` are separate withdraw-0 scripts, parameterised by the arena hash. A duel lists the ones it uses in its datum, and a trade that skips one fails with `E_RULE`.
+- **Value can't leak.** Whatever a trade spends from a bot must stay at the bot's address, or go into Minswap orders that pay back to it and that only the arena can cancel; only the capped network fee leaves. Fills that land beside a bot are merged into it, or claimed for the player after a deadline.
+- **No oracle.** The settle prices each bot's tokens with the pools the duel lists, read as reference inputs, after the pool fee and price impact. Leaving a pool out fails with `E_PRICE`.
+- **The house** lends collateral and pays settle fees; the 3% fee goes to the fee address the duel names. The house holds no player funds and cannot move a bot.
+
+The specification is [spec/bot-brawl.md](spec/bot-brawl.md), with the arena's build notes in [spec/arena-build.md](spec/arena-build.md) and the app's in [spec/app-build.md](spec/app-build.md).
+
+### A single bot: the smart wallet (v1)
 
 ```
  owner's wallet ──signs──▶  setup · revoke · restore · exit     (built in the browser, no server)
@@ -65,7 +108,9 @@ The web app builds and runs one bot (the duel screens are next; the first duel r
 - **Each bot has its own scripts**, parameterised by one-shot seeds. One bot's agent can never touch another's.
 - **The agent never holds funds.** It pays fees out of the account, so fees count against the day's budget, and it keeps only its 5 ADA collateral.
 
-### The duel
+### The first duel design (retired)
+
+Before the arena, a duel locked two smart wallets under a shared duel script. It ran on preprod from a script (see [deployments/preprod.md](deployments/preprod.md)); the arena replaced it.
 
 ```
  player A ──signs──▶ open  (A's bot created, stake locked, the duel's token minted)
@@ -111,6 +156,7 @@ Codex and other MCP clients take the same command and environment. The client ge
 | [`llm/`](llm/) | Serving an open model on Modal behind an OpenAI-compatible API | see its README |
 | [`devnet/`](devnet/) | Yaci DevKit: a throwaway local chain for the end-to-end tests | `just test-integration` |
 | [`spec/`](spec/) | The protocol specification | |
+| [`pitch/`](pitch/) | The pitch: who pays, how it earns, why now. `bot-brawl-pitch.pdf`, built from the HTML beside it | `sh pitch/build.sh` |
 
 `just build` builds everything. `just test` runs the Aiken tests and the unit tests, then starts a local devnet and runs the end-to-end tests on it:
 
@@ -121,6 +167,31 @@ Codex and other MCP clients take the same command and environment. The client ge
 
 ## Preprod
 
+### Arena v2 (live: the web app uses it)
+
+Deployed on 11 Dec 2026 with `off-chain/scripts/arena-preprod.ts deploy`; the off-chain library names it `arena.ARENA_PREPROD`. All five scripts are Plutus V3 and published as reference scripts.
+
+| Script | Purpose | Script hash / policy ID | Address |
+|---|---|---|---|
+| `arena` | mint + spend: every duel and bot | `9e5b129c969765f6c5eaa34abfa73405a58c312d49cf2928a80a67a8` | lobby (duel UTxOs): `addr_test1wz09ky5uj6tktak9a23540a8xsz6trp394yu72fg4q9x02qza5vqw` |
+| `arena` minting policy | each duel's thread token and its two bot tokens | policy ID `9e5b129c969765f6c5eaa34abfa73405a58c312d49cf2928a80a67a8` | token names: duel id ‖ `00` (thread), `01` (bot A), `02` (bot B) |
+| `rule_pools` | withdraw-0: only the duel's pools | `67e18f64e48691dbc50d72320910964c178886e390ea30d15725f92b` | `stake_test17pn7rrmyujrfrk79p4eryzgsjexp0zyxuwgw5vx32ujlj2c298fth` |
+| `rule_cutoff` | withdraw-0: no new orders near the bell | `8cbfd6a0d883024488b46b2916724de65812a0d65b3ee51cbbb98d1e` | `stake_test17zxtl44qmzpsy3ygk34jj9njfhn9sy4q6ednaeguhwuc68sfapj90` |
+| `rule_stretch` | withdraw-0: sell-only final stretch | `3f70f9c001a50bc051ceb27db143769685a028b15fbfb523419079eb` | `stake_test17qlhp7wqqxjshsz3e6e8mv2rw6tgtgpgk90mldfrgxg8n6ceadxda` |
+| `rule_slippage` | withdraw-0: minimum receive vs the pool's quote | `ca551ea500e82f507a3adf1a035257496458071096a35af60c603b51` | `stake_test17r992849qr5z75r68t035q6j2aykgkq8zzt2xkhkp3srk5gwnvayn` |
+
+Each bot sits at its own address: payment credential the `arena` script, stake credential a per-bot tag (blake2b-224 of the duel id, side, payout and claim time). Reference scripts: `arena` at `97e4deca83ab30642af710def08eef5780b5ca73e759e5c4c1ed5e4a96c8c097#0`, the four rules at `aca6bf71c8e45806579fb6a4a7ebc2678badc952a258d990f9c23cc9156828d1#0`–`#3`. Settled duels, with their transactions, are in [deployments/preprod.md](deployments/preprod.md#arena-v2-tokens-count-winner-takes-both-bots-11-dec-2026).
+
+### Earlier deployments
+
+| | |
+|---|---|
+| Arena v1 (retired) | `c23c0247fee81119e60b57c6ab05135d6909b1d14c530d37e4fe44fe` |
+| Shared duel script (retired) | `1972ca7122d82ab23af8220344037c4813d087e0834ea5355f585b69`, lobby `addr_test1wqvh9jn3ytvz4v36lq3qx3qr03yp85y8uzp5aff4tav9k6gunhtqv` |
+| Single-bot smart wallet (v1) | per bot: each bot deploys its own instances, parameterised by one-shot seeds. The demo bot's eleven script hashes, policy IDs and addresses are in [deployments/preprod.md](deployments/preprod.md#demo-account) |
+
+### Minswap V2 (third party, what the bots trade on)
+
 | | |
 |---|---|
 | Minswap V2 order script | `da9525463841173ad1230b1d5a1b5d0a3116bbdeb4412327148a1b7a` |
@@ -128,17 +199,19 @@ Codex and other MCP clients take the same command and environment. The client ge
 | Minswap V2 LP policy | `d6aae2059baee188f74917493cf7637e679cd219bdfbbf4dcbeb1d0b` |
 | Pools the drafter offers | ADA/MIN, ADA/tUSDM |
 
-Every bot deploys its own instances of the validators, so their addresses and policy IDs are per bot. The duel script is shared: one hash, `1972ca7122d82ab23af8220344037c4813d087e0834ea5355f585b69`, published once. The demo bot's, the duel script's and the duels' transactions are listed in [deployments/preprod.md](deployments/preprod.md).
-
-To run a duel yourself between two test players (needs `DEMETER_API_KEY` in `.env.local`):
+To run an arena duel from a script, between two test players of the public test phrase (needs `DEMETER_API_KEY` in `.env.local`; it uses the arena deployed above):
 
 ```bash
 cd off-chain
-npx tsx scripts/duel-preprod.ts deploy   # once per network: publish and register the duel script
-npx tsx scripts/duel-preprod.ts setup    # fund B; A opens; B joins (the clock starts)
-npx tsx scripts/duel-preprod.ts trade    # A's agent places a Minswap order
-npx tsx scripts/duel-preprod.ts settle   # after the bell
+npx tsx scripts/arena-preprod.ts open     # A opens a duel (one signature)
+npx tsx scripts/arena-preprod.ts join     # B joins: the clock starts
+npx tsx scripts/arena-preprod.ts buy      # A's agent buys MIN
+npx tsx scripts/arena-preprod.ts attack   # B's agent tries to trade A's bot: refused (E_SIGNER)
+npx tsx scripts/arena-preprod.ts merge    # A's agent gathers the fill into its bot
+npx tsx scripts/arena-preprod.ts settle   # after the bell and the grace: anyone can settle
 ```
+
+`scripts/duel-preprod.ts` does the same for the retired duel script.
 
 ## Deploying
 
@@ -158,8 +231,9 @@ The backend recipe builds the image with Cloud Build. It keeps the store and the
 ## Limits, honestly
 
 - This is a preprod demo, not audited. The agent keys sit encrypted on the backend's disk.
-- Only buying with ADA on Minswap V2 is supported so far. The duel's sell-only final stretch and trading cutoff are not on-chain yet; the runner will enforce them first.
-- A Minswap order still open at the bell isn't counted by the settle, nor is a fill still waiting in a bot's inbox.
+- Bots trade on Minswap V2 only, with `SwapExactIn` orders. The single-bot v1 wallet only buys with ADA; arena bots buy and sell.
+- An arena order still open when the grace ends isn't counted by the settle. Minswap refunds it to the bot's address after it expires, and the player claims it after the claim time.
+- The arena's end-to-end runs are on preprod (above); the devnet end-to-end tests cover the single bot and the backend, and the arena has unit tests on-chain and off-chain.
 - The drafter can misread you. That is why every rule is shown, coloured by its origin, before you sign, and why the chain, not the model, enforces them.
 
 ## License

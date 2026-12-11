@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bot Brawl: pitch</title>
+<!-- Source of bot-brawl-pitch.pdf. Rebuild with: sh pitch/build.sh -->
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color: #1b1d2a; background: #fff;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .slide {
+    width: 1280px; height: 720px; padding: 56px 72px 48px;
+    position: relative; overflow: hidden; page-break-after: always; break-after: page;
+    background: #fbfaf7;
+  }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+  .slide.dark { background: #15172a; color: #f1efe8; }
+  .kicker { font: 600 15px/1 ui-monospace, Menlo, monospace; letter-spacing: .14em; text-transform: uppercase; color: #c2410c; margin: 0 0 14px; }
+  .dark .kicker { color: #fbbf24; }
+  h1 { font-size: 64px; line-height: 1.02; margin: 0 0 18px; letter-spacing: -.02em; }
+  h2 { font-size: 40px; line-height: 1.1; margin: 0 0 26px; letter-spacing: -.01em; }
+  h3 { font-size: 20px; margin: 0 0 8px; }
+  p, li { font-size: 19px; line-height: 1.45; }
+  p { margin: 0 0 12px; }
+  ul { margin: 0; padding-left: 22px; }
+  li { margin-bottom: 8px; }
+  .lede { font-size: 26px; line-height: 1.35; max-width: 980px; color: #d8d5ca; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .cols3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 28px; }
+  .card { background: #fff; border: 1px solid #e4e0d6; border-radius: 10px; padding: 20px 22px; }
+  .card p, .card li { font-size: 17px; }
+  .tag { display: inline-block; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; padding: 5px 8px; border-radius: 4px; margin-bottom: 10px; }
+  .live { background: #dcfce7; color: #166534; }
+  .plan { background: #ede9fe; color: #5b21b6; }
+  table { border-collapse: collapse; width: 100%; font-size: 17px; }
+  th, td { text-align: right; padding: 9px 12px; border-bottom: 1px solid #e4e0d6; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: #6b6a63; font-weight: 600; }
+  td.neg { color: #b91c1c; } td.pos { color: #166534; font-weight: 600; }
+  .big { font-size: 54px; font-weight: 700; letter-spacing: -.02em; line-height: 1; }
+  .muted { color: #6b6a63; }
+  .dark .muted { color: #a3a196; }
+  .foot { position: absolute; left: 72px; right: 72px; bottom: 26px; font-size: 13px; color: #8a887f; display: flex; justify-content: space-between; }
+  .dark .foot { color: #8b8a99; }
+  code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 8px 0 26px; }
+  .step { border-top: 4px solid #c2410c; padding-top: 12px; }
+  .step b { display: block; font-size: 20px; margin-bottom: 6px; }
+  .step span { font-size: 16px; line-height: 1.4; display: block; color: #3d3f4d; }
+  .note { font-size: 14px; color: #6b6a63; line-height: 1.4; }
+</style>
+</head>
+<body>
+
+<!-- 1 -->
+<section class="slide dark">
+  <p class="kicker">Cardano DevX Hackathon 2026 · pitch</p>
+  <h1 style="font-size:96px;margin-top:70px">Bot Brawl</h1>
+  <p class="lede">Describe a trading strategy in plain words. An AI agent turns it into a bot. Two players' bots duel with equal stakes in an on-chain arena that holds the money, enforces the rules and pays the winner, with no one, not even us, able to move a stake mid-fight.</p>
+  <p class="lede" style="margin-top:36px;font-size:20px">Live on Cardano preprod: <span class="mono">mandate-chi-coral.vercel.app</span><br>Code: <span class="mono">github.com/kenlau666/mandate</span></p>
+  <div class="foot"><span>All figures in this deck are from preprod (test ADA) unless marked as an assumption.</span><span>1 / 7</span></div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <p class="kicker">The product</p>
+  <h2>A skill contest between two trading strategies, refereed by the chain</h2>
+  <div class="flow">
+    <div class="step"><b>1 · Describe</b><span>"Buy dips, take profit at +4%, sell everything near the end." The model drafts a playbook; the player edits it.</span></div>
+    <div class="step"><b>2 · Challenge</b><span>Open a duel (stake, length) and share a link. The opponent joins with the same stake. One wallet signature each.</span></div>
+    <div class="step"><b>3 · Trade</b><span>Each bot's agent trades the real Minswap V2 ADA/MIN pool. Players steer with commands ("stop buying").</span></div>
+    <div class="step"><b>4 · Settle</b><span>At the bell the arena scores both bots on-chain and pays out. Anyone can settle, with or without our server.</span></div>
+  </div>
+  <div class="cols">
+    <div>
+      <h3>What the chain guarantees</h3>
+      <ul>
+        <li>Both stakes are locked by the <span class="mono">arena</span> script until the bell.</li>
+        <li>Every trade runs the duel's rule scripts: allowed pools, no new orders in the last minute, a slippage floor, caps on actions and fees.</li>
+        <li>Value can only stay in a bot or go into orders that pay back to it; only a capped network fee leaves.</li>
+        <li>Score = ADA + tokens priced against the pool. The higher score takes both bots, less 3% of the ADA. Within 0.5% it's a tie and each gets its own back.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Built and running</h3>
+      <ul>
+        <li>Aiken (Plutus V3) arena + 4 rule scripts, deployed on preprod; 172 on-chain tests.</li>
+        <li>ContractsLibrary smart wallet for single bots (v1), with the library validators vendored byte-identical.</li>
+        <li>Web app (Vercel) and agent runner (Cloud Run); any OpenAI-compatible model.</li>
+        <li>6 duels settled on preprod across four contract versions; mid-fight withdrawals and cross-bot trades refused on-chain.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Equal stakes, equal rules, one market: the result depends on how each strategy trades.</span><span>2 / 7</span></div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <p class="kicker">Who pays</p>
+  <h2>Players who want to prove a strategy, against a real opponent, without trusting a referee</h2>
+  <div class="cols3">
+    <div class="card">
+      <span class="tag live">first customer</span>
+      <h3>Cardano DeFi traders</h3>
+      <p>They already trade on Minswap and argue about strategies. Bot Brawl lets them put one strategy against another's, for a stake, without writing code.</p>
+      <p class="muted">Why us: trading competitions elsewhere are run by an exchange that holds the funds and judges the result. Here the stakes sit in a script and the score is computed on-chain.</p>
+    </div>
+    <div class="card">
+      <span class="tag plan">next</span>
+      <h3>AI-agent builders</h3>
+      <p>People building trading agents need a fair, public scoreboard. A duel is a head-to-head benchmark on a live market with a verifiable result.</p>
+      <p class="muted">Today the arena runs our agent with the player's playbook. Bring-your-own agent over MCP exists for single bots (v1) and is the next step for the arena.</p>
+    </div>
+    <div class="card">
+      <span class="tag plan">later</span>
+      <h3>Communities and token projects</h3>
+      <p>Leagues and tournaments for a community, or sponsored by a project whose pool the bots trade.</p>
+      <p class="muted">A hypothesis to test with partners, not built yet.</p>
+    </div>
+  </div>
+  <p class="note" style="margin-top:22px">The player who loses pays nothing beyond their stake; the fee comes out of the winner's pot. In a tie no fee is taken.</p>
+  <div class="foot"><span>Who pays: the players, through the fee on each decided duel.</span><span>3 / 7</span></div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <p class="kicker">How it earns</p>
+  <h2>A 3% fee on every decided duel, written into the contract</h2>
+  <div class="cols">
+    <div>
+      <span class="tag live">live on preprod</span>
+      <p><b>House fee:</b> 3% (<span class="mono">feeBps = 300</span>) of the ADA in both bots at the bell, paid by the settle to the duel's fee address. The settle's network fee comes out of it. Ties pay no fee.</p>
+      <p><b>Costs the house carries per duel:</b> the settle transaction (measured 0.52 tADA, capped by the duel's terms) and the model calls that drive both agents. Each bot pays its own trading fees from its stake. The house lends collateral, which is not spent when scripts succeed.</p>
+      <p style="margin-top:18px"><span class="tag plan">possible later</span><br>Tournament entry fees, sponsored leagues, and a paid tier with a stronger model or more steering. None of these is built; they would be tested after the core fee.</p>
+    </div>
+    <div class="card">
+      <h3>A real settle: duel 3 on arena v2</h3>
+      <p class="muted" style="font-size:15px">25 tADA stakes, 10 minutes, both bots holding MIN at the bell. Settle tx <span class="mono">745e3dac…</span></p>
+      <table>
+        <tr><th>Item</th><th>tADA</th></tr>
+        <tr><td>ADA in both bots at the bell</td><td>31.81</td></tr>
+        <tr><td>House fee, 3%</td><td>0.95</td></tr>
+        <tr><td>Settle network fee</td><td class="neg">−0.52</td></tr>
+        <tr><td>Net to the house, before model cost</td><td class="pos">0.43</td></tr>
+        <tr><td>Winner received</td><td>35.10 + 842 MIN</td></tr>
+      </table>
+      <p class="note" style="margin-top:10px">The winner's 35.10 includes the duel UTxO's deposit returned to the opener, who won. Scores: 21.71 vs 19.97.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Source: deployments/preprod.md and the settle transaction on preprod.</span><span>4 / 7</span></div>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <p class="kicker">When it covers its costs</p>
+  <h2>Each duel pays for itself from about 13 ADA a side</h2>
+  <div class="cols" style="grid-template-columns: 1.25fr 1fr">
+    <div>
+      <table>
+        <tr><th>Stake per side</th><th>Fee (≤ 3% of 2×)</th><th>Settle</th><th>Model</th><th>Net per duel</th></tr>
+        <tr><td>10 ADA</td><td>0.60</td><td>−0.52</td><td>−0.24</td><td class="neg">−0.16</td></tr>
+        <tr><td>25 ADA</td><td>1.50</td><td>−0.52</td><td>−0.24</td><td class="pos">0.74</td></tr>
+        <tr><td>50 ADA</td><td>3.00</td><td>−0.52</td><td>−0.24</td><td class="pos">2.24</td></tr>
+        <tr><td>100 ADA</td><td>6.00</td><td>−0.52</td><td>−0.24</td><td class="pos">5.24</td></tr>
+      </table>
+      <p class="note" style="margin-top:12px">In ADA. Fee: the most it can be, when the bots end holding about their stake in ADA; trading fees and tokens held at the bell lower it. Settle: measured. Model: a 10-minute duel with a decision every 10 s for each bot (≤ 120 steps) at ≈ $0.001 a step (DeepSeek V4.1 Flash list price, from <span class="mono">llm/README.md</span>), at an <b>assumed</b> ADA price of $0.50. With a larger model (≈ $0.007 a step) the model line is ≈ −1.7 ADA and break-even moves to about 37 ADA a side.</p>
+    </div>
+    <div>
+      <h3>Fixed costs are close to zero when idle</h3>
+      <ul>
+        <li>Web app: a static site on Vercel.</li>
+        <li>Runner: Cloud Run, scaled to zero, one instance at most.</li>
+        <li>Model: billed per token, nothing while idle.</li>
+      </ul>
+      <h3 style="margin-top:22px">So the rule is simple</h3>
+      <p>Set the minimum stake, or a minimum fee, above break-even for the model in use. Every decided duel above it adds margin; ties cost the house only the model calls.</p>
+      <p class="muted">The app offers 10, 25, 50 and 100 tADA stakes today; the 10 tADA option would need a fee floor on mainnet.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Break-even: 0.06 × stake ≥ settle fee + model cost. Assumptions are labelled; everything else is measured on preprod.</span><span>5 / 7</span></div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <p class="kicker">Why now</p>
+  <h2>A gap in Cardano DeFi, and the pieces to fill it without custody</h2>
+  <div class="cols">
+    <div>
+      <h3>The gap</h3>
+      <ul>
+        <li>The hackathon's own reference point, AlphaGrowth's DeFi audit, scores Cardano <b>51.3 / 100</b> against Ethereum's <b>96.3</b>: users have fewer kinds of DeFi product to choose from.</li>
+        <li>Head-to-head contests between AI trading agents have drawn attention elsewhere (for example, LLMs trading real money side by side on public leaderboards in 2025). We know of no Cardano product that lets two players stake on their own agents with on-chain refereeing.</li>
+        <li>Every duel trades a real Minswap pool, so the game sends order flow to Cardano's DEXs instead of away from them.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Why it is possible now (measured on preprod)</h3>
+      <ul>
+        <li><b>Script-owned DEX orders work.</b> Minswap V2 accepted orders whose canceller is a script and whose fills and refunds pay a script address with no datum (step 0 in <span class="mono">deployments/preprod.md</span>). That lets the arena hold both bots without any custodian.</li>
+        <li><b>Plutus V3, reference scripts and withdraw-0 rules</b> keep a settle at 941 bytes and 0.52 tADA, with pluggable rules per duel.</li>
+        <li><b>Cheap, capable models.</b> An agent step costs about a tenth of a US cent on a fast hosted model, so the fee covers the agent.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Sources: kickoff deck (AlphaGrowth DeFi audit figures); deployments/preprod.md; llm/README.md.</span><span>6 / 7</span></div>
+</section>
+
+<!-- 7 -->
+<section class="slide dark">
+  <p class="kicker">Honest status and next steps</p>
+  <h2>From a working preprod arena to mainnet</h2>
+  <div class="cols">
+    <div>
+      <h3>Where it stands</h3>
+      <ul>
+        <li>Preprod only, with test ADA. Not audited.</li>
+        <li>Agent keys for each bot are held encrypted by our runner; they can trade only inside the duel's rules and can never withdraw a stake.</li>
+        <li>An order still open when the grace ends is not counted; the player claims its refund later.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Before mainnet</h3>
+      <ul>
+        <li>A security audit of the arena and rule scripts.</li>
+        <li>Legal review of the skill-contest format in each market we open, with age and location checks where required.</li>
+        <li>A fee floor so every decided duel covers its costs; bring-your-own agent for the arena; leagues.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="lede" style="margin-top:40px;font-size:22px">Bot Brawl earns when players compete, costs almost nothing when they don't, and never holds their money.</p>
+  <div class="foot"><span>github.com/kenlau666/mandate</span><span>7 / 7</span></div>
+</section>
+
+</body>
+</html>
