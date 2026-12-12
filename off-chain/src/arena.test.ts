@@ -106,44 +106,73 @@ describe("arena pre-flight", () => {
   it("counts tokens as 0 without prices", () => expect(arena.previewSettle(withMin).outcome).toBe("b"));
 });
 
-describe("which fills count (audit A4, A6)", () => {
+describe("which fills count (audit A4, A6, audit 4)", () => {
   const ORDER = MINSWAP_V2_PREPROD.orderAddress;
+  const POOL = arena.lobbyAddress(MINSWAP_V2_PREPROD.poolScriptHash, 0);
+  const BOT = "addr_test1bot";
   const botUnit = "ab".repeat(28) + "01" + "cd".repeat(28);
   const min = "ef".repeat(28) + "4d494e";
-  const fill = (tx: string, ix: number, amount = [{ unit: "lovelace", quantity: "2000000" }, { unit: min, quantity: "400" }], extra = {}) =>
-    ({ input: { txHash: tx, outputIndex: ix }, output: { address: "addr_test1bot", amount, ...extra } }) as never;
-  // A batch (tx "b1") spent our order (placed by "p1", which spent the bot's token);
-  // "d1" is someone's own transfer; "b2" a batch that spent someone else's order (placed by "p2").
+  const ada = (n: number) => [{ unit: "lovelace", quantity: String(n * 1_000_000) }];
+  const utxo = (tx: string, ix: number, address: string, amount = [...ada(2), { unit: min, quantity: "400" }], extra = {}) =>
+    ({ input: { txHash: tx, outputIndex: ix }, output: { address, amount, ...extra } }) as never;
+  const spends = (txHash: string, output_index: number, address: string, units = ["lovelace"]) => ({ tx_hash: txHash, output_index, address, amount: units.map((unit) => ({ unit })) });
+  // "p1" and "p3" placed the bot's orders (they spent its token); "p2" is someone else's order paying the bot.
   const inputs: Record<string, unknown[]> = {
-    b1: [{ tx_hash: "p1", output_index: 1, address: ORDER, amount: [{ unit: "lovelace" }] }],
-    p1: [{ tx_hash: "x", output_index: 0, address: "addr_test1bot", amount: [{ unit: "lovelace" }, { unit: botUnit }] }],
-    d1: [{ tx_hash: "y", output_index: 0, address: "addr_test1someone", amount: [{ unit: "lovelace" }] }],
-    b2: [{ tx_hash: "p2", output_index: 0, address: ORDER, amount: [{ unit: "lovelace" }] }],
-    p2: [{ tx_hash: "z", output_index: 0, address: "addr_test1someone", amount: [{ unit: "lovelace" }] }],
+    p1: [spends("x", 0, BOT, ["lovelace", botUnit])],
+    p3: [spends("x", 1, BOT, ["lovelace", botUnit])],
+    p2: [spends("z", 0, "addr_test1someone")],
+    d1: [spends("y", 0, "addr_test1someone")],
+    // A batch of the bot's order; and one that also took the donation order "p2".
+    b1: [spends("pool", 0, POOL), spends("p1", 0, ORDER)],
+    b2: [spends("pool", 0, POOL), spends("p1", 0, ORDER), spends("p2", 0, ORDER)],
+    // An expired cancel of the bot's order (9 ADA): an honest refund, and one carrying 50 ADA more.
+    r1: [spends("p1", 0, ORDER)],
+    r2: [spends("p3", 0, ORDER)],
   };
-  const fetcher = { fetchTxInfo: async (h: string) => ({ inputs: inputs[h] }) } as never;
+  const outputs: Record<string, unknown[]> = {
+    b1: [utxo("b1", 0, BOT), utxo("b1", 1, POOL), utxo("b1", 2, BOT)],
+    b2: [utxo("b2", 0, BOT), utxo("b2", 1, BOT), utxo("b2", 2, POOL)],
+    d1: [utxo("d1", 0, BOT)],
+    r1: [utxo("r1", 0, BOT, ada(8.5))],
+    r2: [utxo("r2", 0, BOT, ada(59))],
+    p1: [utxo("p1", 0, ORDER, ada(9))],
+    p3: [utxo("p3", 0, ORDER, ada(9))],
+  };
+  const failed = new Set<string>();
+  const fetcher = {
+    fetchTxInfo: async (h: string) => ({ inputs: inputs[h], validContract: !failed.has(h) }),
+    fetchUTxOs: async (h: string, ix?: number) => (outputs[h] ?? []).filter((u) => ix === undefined || (u as { input: { outputIndex: number } }).input.outputIndex === ix),
+  } as never;
+  const sort = (...us: unknown[]) => arena.sortFills(fetcher, botUnit, us as never, [min]);
+  const ixs = (us: unknown[]) => us.map((u) => (u as { input: { outputIndex: number } }).input.outputIndex);
 
-  it("takes a fill paid by one of the bot's own orders", async () => {
-    const r = await arena.sortFills(fetcher, botUnit, [fill("b1", 0)], [min]);
-    expect(r.fills).toHaveLength(1);
+  it("takes the output that paid the bot's own order", async () => {
+    expect(ixs((await sort(utxo("b1", 0, BOT))).fills)).toEqual([0]);
   });
-  it("leaves a donation, even one paid through someone else's order", async () => {
-    const r = await arena.sortFills(fetcher, botUnit, [fill("d1", 0), fill("b2", 3)], [min]);
-    expect(r.fills).toHaveLength(0);
-    expect(r.others).toHaveLength(2);
+  it("leaves what a batcher adds after the orders' outputs", async () => {
+    const r = await sort(utxo("b1", 0, BOT), utxo("b1", 2, BOT));
+    expect(ixs(r.fills)).toEqual([0]);
+    expect(ixs(r.others)).toEqual([2]);
   });
-  it("takes no more fills from a batch than it spent of the bot's orders", async () => {
-    const r = await arena.sortFills(fetcher, botUnit, [fill("b1", 4), fill("b1", 2)], [min]);
-    expect(r.fills.map((f: { input: { outputIndex: number } }) => f.input.outputIndex)).toEqual([2]);
+  it("takes nothing from a batch that also paid the bot for someone else's order", async () => {
+    expect((await sort(utxo("b2", 0, BOT), utxo("b2", 1, BOT))).fills).toHaveLength(0);
+  });
+  it("leaves a plain donation", async () => {
+    expect((await sort(utxo("d1", 0, BOT))).fills).toHaveLength(0);
+  });
+  it("takes a refund of the bot's expired order up to the order's own ADA", async () => {
+    expect((await sort(utxo("r1", 0, BOT, ada(8.5)))).fills).toHaveLength(1);
+    expect((await sort(utxo("r2", 0, BOT, ada(59)))).fills).toHaveLength(0);
   });
   it("leaves a UTxO with a datum, or a token the duel does not trade", async () => {
-    const r = await arena.sortFills(
-      fetcher,
-      botUnit,
-      [fill("b1", 0, undefined, { plutusData: "d87980" }), fill("b1", 1, [{ unit: "lovelace", quantity: "2000000" }, { unit: "99".repeat(30), quantity: "1" }])],
-      [min],
-    );
+    const r = await sort(utxo("b1", 0, BOT, undefined, { plutusData: "d87980" }), utxo("b1", 0, BOT, [...ada(2), { unit: "99".repeat(30), quantity: "1" }]));
     expect(r.fills).toHaveLength(0);
+  });
+  it("takes nothing from a transaction whose scripts failed", async () => {
+    failed.add("f1");
+    inputs.f1 = [spends("pool", 0, POOL), spends("p1", 0, ORDER)];
+    outputs.f1 = [utxo("f1", 0, BOT)];
+    expect((await sort(utxo("f1", 0, BOT))).fills).toHaveLength(0);
   });
 });
 

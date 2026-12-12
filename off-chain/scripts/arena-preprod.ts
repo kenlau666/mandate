@@ -13,9 +13,11 @@
  *   npx tsx scripts/arena-preprod.ts claim    # after claimAfter: leftovers at A's bot address to A
  *   npx tsx scripts/arena-preprod.ts status
  *
- * Keys: accounts of the public preprod test phrase "summer" ×24 (test money
- * only). A = 0, B = 1, the fee address = 2, A's agent = 3, B's agent = 4, the
- * house = 5. Reads DEMETER_API_KEY from the root .env.local. The registry goes
+ * Keys: the players and agents are accounts of the public preprod test phrase
+ * "summer" ×24 (test money only): A = 0, B = 1, the fee address = 2, A's agent
+ * = 3, B's agent = 4. The house is a private phrase, ARENA_HOUSE_MNEMONIC in
+ * the root .env.local (v1 and v2 used account 5 of the public phrase, so anyone
+ * could spend their reference scripts). Reads DEMETER_API_KEY from there too. The registry goes
  * to .arena-preprod.json and the duel to .arena-duel.json (both gitignored).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,13 +38,13 @@ const DUEL_FILE = ".arena-duel.json";
 const ADA = 1_000_000n;
 const LENGTH_MS = Number(process.env.ARENA_LENGTH_MS ?? 6 * 60_000);
 
-async function wallet(accountIndex: number) {
+async function wallet(accountIndex: number, words: string[] = Array(24).fill("summer")) {
   const w = new MeshWallet({
     networkId: 0,
     fetcher: provider,
     submitter: provider,
     accountIndex,
-    key: { type: "mnemonic", words: Array(24).fill("summer") },
+    key: { type: "mnemonic", words },
   });
   await w.init();
   const address = await w.getChangeAddress();
@@ -55,7 +57,14 @@ const W = {
   fee: () => wallet(2),
   agentA: () => wallet(3),
   agentB: () => wallet(4),
-  house: () => wallet(5),
+  // The house owns the arena's reference scripts and is the only key that may
+  // unregister its rules: a private phrase (ARENA_HOUSE_MNEMONIC, root
+  // .env.local), never the public test phrase. v1 and v2 used account 5 of it.
+  house: () => {
+    const words = (process.env.ARENA_HOUSE_MNEMONIC ?? "").trim().split(/\s+/).filter(Boolean);
+    if (words.length < 12) throw new Error("Set ARENA_HOUSE_MNEMONIC (a private phrase) in the root .env.local");
+    return wallet(0, words);
+  },
 };
 
 const utxosOf = (who: Who) => provider.fetchAddressUTxOs(who.address);

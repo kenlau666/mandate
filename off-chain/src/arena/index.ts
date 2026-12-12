@@ -75,14 +75,17 @@ export interface ArenaRegistry {
 }
 
 /**
- * The arena on preprod (house: account 5 of the test phrase), written by
- * `scripts/arena-preprod.ts deploy`. v1 (11 Dec 2026) scored ADA only and let
- * each side keep its tokens; v2 (same day) scores tokens at the pool's price,
- * gives the winner both bots and adds the grace. v1 has no live duels.
+ * The arena on preprod, written by `scripts/arena-preprod.ts deploy`. v1 (11
+ * Dec 2026) scored ADA only and let each side keep its tokens; v2 (same day)
+ * scores tokens at the pool's price, gives the winner both bots and adds the
+ * grace. v3 (12 Dec) carries the audit fixes (spec/audit-2026-12-12.md) and
+ * its house is a private key; v1 and v2's house was account 5 of the public
+ * test phrase. Retired versions take no new joins; their duels can still be
+ * cancelled, settled and claimed.
  */
 export const ARENA_PREPROD: ArenaRegistry = {
   networkId: 0,
-  current: 2,
+  current: 3,
   versions: [
     {
       version: 1,
@@ -97,13 +100,25 @@ export const ARENA_PREPROD: ArenaRegistry = {
     },
     {
       version: 2,
-      status: "open",
+      status: "retired",
       arena: { hash: "9e5b129c969765f6c5eaa34abfa73405a58c312d49cf2928a80a67a8", ref: { txHash: "97e4deca83ab30642af710def08eef5780b5ca73e759e5c4c1ed5e4a96c8c097", outputIndex: 0 } },
       rules: {
         pools: { hash: "67e18f64e48691dbc50d72320910964c178886e390ea30d15725f92b", ref: { txHash: "aca6bf71c8e45806579fb6a4a7ebc2678badc952a258d990f9c23cc9156828d1", outputIndex: 0 } },
         cutoff: { hash: "8cbfd6a0d883024488b46b2916724de65812a0d65b3ee51cbbb98d1e", ref: { txHash: "aca6bf71c8e45806579fb6a4a7ebc2678badc952a258d990f9c23cc9156828d1", outputIndex: 1 } },
         stretch: { hash: "3f70f9c001a50bc051ceb27db143769685a028b15fbfb523419079eb", ref: { txHash: "aca6bf71c8e45806579fb6a4a7ebc2678badc952a258d990f9c23cc9156828d1", outputIndex: 2 } },
         slippage: { hash: "ca551ea500e82f507a3adf1a035257496458071096a35af60c603b51", ref: { txHash: "aca6bf71c8e45806579fb6a4a7ebc2678badc952a258d990f9c23cc9156828d1", outputIndex: 3 } },
+      },
+    },
+    {
+      version: 3,
+      status: "open",
+      gather: true,
+      arena: { hash: "edb2a59fb04b2c05867daa4fe85a86b17edf4f5565631cda1440a21d", ref: { txHash: "824652cbd69751ddbf52482670b8d586e2bfe3abe08dbadc92ac3287e9a28f81", outputIndex: 0 } },
+      rules: {
+        pools: { hash: "4e5026bc2cfc286d91b21d10a76820d33b51a7bb7cbddf7a03724bf7", ref: { txHash: "9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa", outputIndex: 0 } },
+        cutoff: { hash: "99833a82d0f592e85ef85f3a24938a405ccd2bed049b2cfd5d0a6265", ref: { txHash: "9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa", outputIndex: 1 } },
+        stretch: { hash: "b96b95dda5af362bfd73b791536c4341b7ce6c7f6e809450ff312424", ref: { txHash: "9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa", outputIndex: 2 } },
+        slippage: { hash: "5c338a35ae87b4e6bc48bd4ede484c3b02eeac41a24f84e9db58c653", ref: { txHash: "9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa", outputIndex: 3 } },
       },
     },
   ],
@@ -621,26 +636,36 @@ export async function tipTime(fetcher: IFetcher): Promise<number | undefined> {
 }
 
 /** Every live duel of a version, with both bots and their pending orders. */
+/** The current version first, then the others, newest first: a duel stays on the version it was opened on. */
+function versionsByAge(reg: ArenaRegistry): ArenaVersion[] {
+  return [...reg.versions].sort((x, y) => (x.version === reg.current ? -1 : y.version === reg.current ? 1 : y.version - x.version));
+}
+
+/** Every duel still in a lobby, on any deployed version (a retired version's duels can still finish). */
 export async function listDuels(fetcher: IFetcher, reg: ArenaRegistry, now = Date.now()): Promise<DuelView[]> {
-  const v = versionOf(reg);
-  const lobby = await fetcher.fetchAddressUTxOs(lobbyAddress(v.arena.hash, reg.networkId));
   const orders = await fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD.orderAddress).catch(() => [] as UTxO[]);
   const out: DuelView[] = [];
-  for (const u of lobby) {
-    const thread = u.output.amount.find((a) => a.unit.startsWith(v.arena.hash + PREFIX.thread));
-    if (!thread) continue;
-    out.push(await viewOf(fetcher, reg, v, u, thread.unit.slice(58), orders, now));
+  for (const v of versionsByAge(reg)) {
+    const lobby = await fetcher.fetchAddressUTxOs(lobbyAddress(v.arena.hash, reg.networkId)).catch(() => [] as UTxO[]);
+    for (const u of lobby) {
+      const thread = u.output.amount.find((a) => a.unit.startsWith(v.arena.hash + PREFIX.thread));
+      if (!thread) continue;
+      out.push(await viewOf(fetcher, reg, v, u, thread.unit.slice(58), orders, now));
+    }
   }
   return out;
 }
 
+/** A duel by id, on whichever deployed version holds it. */
 export async function getDuel(fetcher: IFetcher, reg: ArenaRegistry, id: string, now = Date.now()): Promise<DuelView | undefined> {
-  const v = versionOf(reg);
-  const unit = v.arena.hash + PREFIX.thread + id;
-  const [u] = await fetcher.fetchAddressUTxOs(lobbyAddress(v.arena.hash, reg.networkId), unit).catch(() => [] as UTxO[]);
-  if (!u) return undefined;
-  const orders = await fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD.orderAddress).catch(() => [] as UTxO[]);
-  return viewOf(fetcher, reg, v, u, id, orders, now);
+  for (const v of versionsByAge(reg)) {
+    const unit = v.arena.hash + PREFIX.thread + id;
+    const [u] = await fetcher.fetchAddressUTxOs(lobbyAddress(v.arena.hash, reg.networkId), unit).catch(() => [] as UTxO[]);
+    if (!u) continue;
+    const orders = await fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD.orderAddress).catch(() => [] as UTxO[]);
+    return viewOf(fetcher, reg, v, u, id, orders, now);
+  }
+  return undefined;
 }
 
 /** At most this many fills go into one trade or gather. */
@@ -687,9 +712,14 @@ export async function txInputs(fetcher: IFetcher, hash: string): Promise<TxIn[] 
     ],
   });
   let raw: Raw[] | undefined;
+  let failed = false;
   try {
-    const info = (await fetcher.fetchTxInfo(hash)) as unknown as { inputs?: Raw[] };
+    const info = (await fetcher.fetchTxInfo(hash)) as unknown as { inputs?: Raw[]; validContract?: boolean };
     if (Array.isArray(info.inputs)) raw = info.inputs;
+    // A transaction whose scripts failed (phase 2) spent only its collateral:
+    // the inputs it lists were never spent, so its collateral return is no
+    // output of the bot's (audit 4).
+    failed = info.validContract === false;
   } catch {
     /* fall through */
   }
@@ -708,7 +738,7 @@ export async function txInputs(fetcher: IFetcher, hash: string): Promise<TxIn[] 
   if (!raw) return undefined;
   // Spent inputs only: Blockfrost also lists reference and collateral inputs,
   // and a tx that only reads the bot's UTxO did not spend it (audit H1).
-  const ins = raw.filter((r) => !r.reference && !r.collateral).map(norm);
+  const ins = failed ? [] : raw.filter((r) => !r.reference && !r.collateral).map(norm);
   txInputsCache.set(hash, ins);
   return ins;
 }
@@ -718,15 +748,73 @@ export async function spentBy(fetcher: IFetcher, hash: string, unit: string): Pr
   return (await txInputs(fetcher, hash))?.some((x) => x.units.includes(unit)) ?? false;
 }
 
+const txOutputsCache = new Map<string, UTxO[]>();
+/** A transaction's outputs, by index (fixed by its body, so cached). */
+async function txOutputs(fetcher: IFetcher, hash: string): Promise<UTxO[] | undefined> {
+  const hit = txOutputsCache.get(hash);
+  if (hit) return hit;
+  try {
+    const us = await fetcher.fetchUTxOs(hash);
+    txOutputsCache.set(hash, us);
+    return us;
+  } catch {
+    return undefined;
+  }
+}
+
+const scriptOf = (address: string): string | undefined => {
+  try {
+    return deserializeAddress(address).scriptHash || undefined;
+  } catch {
+    return undefined;
+  }
+};
+const byLedgerOrder = (x: TxIn, y: TxIn) => (x.txHash < y.txHash ? -1 : x.txHash > y.txHash ? 1 : x.outputIndex - y.outputIndex);
+
+/**
+ * The outputs of transaction `hash` (by index) that pay `address` for one of
+ * this bot's own orders: an order placed by a transaction that spent `botUnit`.
+ *
+ * Minswap V2 pays an order with the output at its place among the orders.
+ * In a batch the batcher picks that order, so the outputs before the count
+ * of orders that pay this address are the bot's only if every order paying
+ * it is: when a batch also spent someone else's order paying this bot, none
+ * of its outputs count (audit 4: a donation order batched beside the bot's
+ * own passed as its fill). An expired-order cancel pairs orders in the
+ * ledger's input order, and its refund may carry more ADA than the order
+ * held: a refund counts only up to the order's own ADA.
+ */
+async function paidOrders(fetcher: IFetcher, hash: string, botUnit: string, address: string): Promise<Set<number>> {
+  const paid = new Set<number>();
+  const ins = await txInputs(fetcher, hash);
+  const outs = await txOutputs(fetcher, hash);
+  if (!ins || !outs) return paid;
+  const pool = MINSWAP_V2_PREPROD.poolScriptHash;
+  const orders = ins.filter((i) => scriptOf(i.address) !== undefined && scriptOf(i.address) !== pool).sort(byLedgerOrder);
+  const out = (k: number) => outs.find((o) => o.input.outputIndex === k);
+  const ours = async (i: TxIn) => i.address === MINSWAP_V2_PREPROD.orderAddress && (await spentBy(fetcher, i.txHash, botUnit));
+  if (ins.some((i) => scriptOf(i.address) === pool)) {
+    let mine = 0;
+    for (const i of orders) if (await ours(i)) mine++;
+    for (let k = 0; k < orders.length; k++) if (out(k)?.output.address === address) paid.add(k);
+    return paid.size === mine ? paid : new Set();
+  }
+  for (let k = 0; k < orders.length; k++) {
+    const o = out(k);
+    if (!o || o.output.address !== address || !(await ours(orders[k]))) continue;
+    const [order] = await fetcher.fetchUTxOs(orders[k].txHash, orders[k].outputIndex).catch(() => [] as UTxO[]);
+    if (order && lovelaceOf(bagOf([o])) <= lovelaceOf(bagOf([order]))) paid.add(k);
+  }
+  return paid;
+}
+
 /**
  * Split what sits beside a bot's marked UTxO into fills the arena will take
  * into the bot and everything else. A fill has no datum, holds only ADA and
- * `allowed` units, and came from a transaction that spent one of this bot's
- * own orders: an order placed by a transaction that spent the bot's token.
- * So a donation, even through an order of someone else's that pays this
- * address, never counts in the settle (audit A4), and a UTxO with a datum
- * never freezes the bot's builders (A6). A batch that pays this address
- * more times than it spent this bot's orders gives only that many fills.
+ * `allowed` units, and is an output that paid one of this bot's own orders
+ * (`paidOrders`). So a donation, even through an order of someone else's that
+ * pays this address, never counts in the settle (audit A4), and a UTxO with
+ * a datum never freezes the bot's builders (A6).
  */
 export async function sortFills(
   fetcher: IFetcher,
@@ -735,25 +823,20 @@ export async function sortFills(
   allowed: string[],
 ): Promise<{ fills: UTxO[]; others: UTxO[] }> {
   const others: UTxO[] = [];
-  const byTx = new Map<string, UTxO[]>();
+  const fills: UTxO[] = [];
+  const paid = new Map<string, Set<number>>();
   for (const u of candidates) {
     const plain = !u.output.plutusData && !u.output.dataHash;
     const known = u.output.amount.every((a) => a.unit === "lovelace" || allowed.includes(a.unit));
-    if (!plain || !known) others.push(u);
-    else byTx.set(u.input.txHash, [...(byTx.get(u.input.txHash) ?? []), u]);
-  }
-  const fills: UTxO[] = [];
-  for (const [hash, group] of byTx) {
-    const ins = await txInputs(fetcher, hash);
-    let ours = 0;
-    for (const i of ins ?? []) {
-      if (i.address !== MINSWAP_V2_PREPROD.orderAddress) continue;
-      if (await spentBy(fetcher, i.txHash, botUnit)) ours++;
+    if (!plain || !known) {
+      others.push(u);
+      continue;
     }
-    const sorted = [...group].sort((x, y) => x.input.outputIndex - y.input.outputIndex);
-    fills.push(...sorted.slice(0, ours));
-    others.push(...sorted.slice(ours));
+    const key = u.input.txHash + u.output.address;
+    if (!paid.has(key)) paid.set(key, await paidOrders(fetcher, u.input.txHash, botUnit, u.output.address));
+    (paid.get(key)!.has(u.input.outputIndex) ? fills : others).push(u);
   }
+  fills.sort((x, y) => (x.input.txHash < y.input.txHash ? -1 : x.input.txHash > y.input.txHash ? 1 : x.input.outputIndex - y.input.outputIndex));
   return { fills: fills.slice(0, MAX_FILLS), others: [...others, ...fills.slice(MAX_FILLS)] };
 }
 
@@ -892,6 +975,8 @@ export async function buildJoin(p: {
   if (duel.b) throw new Error("Someone already joined this duel");
   if (!duel.utxo) throw new Error("The duel is over");
   const v = versionOf(p.reg, duel.version);
+  // A retired version's duels may finish, but none starts there: the fixes are in the newer one.
+  if (v.status !== "open") throw new Error(`This duel is on arena v${v.version}, which takes no new joins: the opener can cancel it for a refund`);
   const r = await refs(p.fetcher, v);
   const from = second(Math.min(p.start ?? p.now - 60_000, p.now));
   const until = Math.min(second(p.now + 5 * 60_000), duel.terms.joinBy - (duel.terms.joinBy % 1000));
@@ -1252,12 +1337,11 @@ export async function buildClaim(p: {
   collateral: WalletInput;
   now: number;
 }): Promise<Built> {
-  const v = versionOf(p.reg);
-  const r = await refs(p.fetcher, v);
   const { duelId: id, side, payout, claimAfter } = p.preimage;
-  if (botAddress(v.arena.hash, tagOf(id, side, payout, claimAfter), p.reg.networkId) !== p.address) {
-    throw new Error("The preimage does not match this address");
-  }
+  // The version whose bot address this is: leftovers stay on the version the duel ran on.
+  const v = versionsByAge(p.reg).find((x) => botAddress(x.arena.hash, tagOf(id, side, payout, claimAfter), p.reg.networkId) === p.address);
+  if (!v) throw new Error("The preimage does not match this address");
+  const r = await refs(p.fetcher, v);
   if (p.now < claimAfter) throw new Error("Too early to claim");
   // A UTxO with only a datum hash would need its datum in the tx: left out
   // (audit A6). An inline datum is spent as such.

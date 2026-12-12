@@ -142,7 +142,7 @@ A run on preprod is recorded in [deployments/preprod.md](deployments/preprod.md#
 
 | Directory | What | Commands |
 |---|---|---|
-| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and ours in `brawl/`: the `arena` with its four rule scripts, and the smart-wallet bot's `budget`, `order_guard`, `revoked`, `inbox` and `refs`. 172 tests | `just build-on-chain`, `just test-on-chain` |
+| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and ours in `brawl/`: the `arena` with its four rule scripts, and the smart-wallet bot's `budget`, `order_guard`, `revoked`, `inbox` and `refs`. 214 tests | `just build-on-chain`, `just test-on-chain` |
 | [`off-chain/`](off-chain/) | MeshJS library, browser-safe: build every arena transaction and a smart-wallet bot's, read state, explain rejections, Minswap datums and pool reads. `scripts/arena-preprod.ts` runs a whole duel on preprod | `just build-off-chain`, `just test-off-chain` |
 | [`backend/`](backend/) | Node (Hono): wallet sign-in, encrypted agent keys, the agent's actions, attacks, the LLM loop, the activity feed, the MCP tool endpoint | `just test-backend` |
 | [`web/`](web/) | React + Vite: agents, challenges, the live duel; smart-wallet bots with owner controls and the server-off exit | `just build-web` |
@@ -163,18 +163,18 @@ A run on preprod is recorded in [deployments/preprod.md](deployments/preprod.md#
 
 ### Arena
 
-Deployed on 11 Dec 2026 with `off-chain/scripts/arena-preprod.ts deploy`; the off-chain library names it `arena.ARENA_PREPROD`. All five scripts are Plutus V3 and published as reference scripts.
+Arena v3, deployed on 12 Dec 2026 with `off-chain/scripts/arena-preprod.ts deploy`; the off-chain library names it `arena.ARENA_PREPROD`. It carries the fixes from the internal audit ([spec/audit-2026-12-12.md](spec/audit-2026-12-12.md)), and its house (which owns the reference scripts and alone may unregister the rules) is a private key. All five scripts are Plutus V3 and published as reference scripts. Earlier versions are retired: they take no new duels.
 
 | Script | Purpose | Script hash / policy ID | Address |
 |---|---|---|---|
-| `arena` | mint + spend: every duel and bot | `9e5b129c969765f6c5eaa34abfa73405a58c312d49cf2928a80a67a8` | lobby (duel UTxOs): `addr_test1wz09ky5uj6tktak9a23540a8xsz6trp394yu72fg4q9x02qza5vqw` |
-| `arena` minting policy | each duel's thread token and its two bot tokens | policy ID `9e5b129c969765f6c5eaa34abfa73405a58c312d49cf2928a80a67a8` | token names: duel id ‖ `00` (thread), `01` (bot A), `02` (bot B) |
-| `rule_pools` | withdraw-0: only the duel's pools | `67e18f64e48691dbc50d72320910964c178886e390ea30d15725f92b` | `stake_test17pn7rrmyujrfrk79p4eryzgsjexp0zyxuwgw5vx32ujlj2c298fth` |
-| `rule_cutoff` | withdraw-0: no new orders near the bell | `8cbfd6a0d883024488b46b2916724de65812a0d65b3ee51cbbb98d1e` | `stake_test17zxtl44qmzpsy3ygk34jj9njfhn9sy4q6ednaeguhwuc68sfapj90` |
-| `rule_stretch` | withdraw-0: sell-only final stretch | `3f70f9c001a50bc051ceb27db143769685a028b15fbfb523419079eb` | `stake_test17qlhp7wqqxjshsz3e6e8mv2rw6tgtgpgk90mldfrgxg8n6ceadxda` |
-| `rule_slippage` | withdraw-0: minimum receive vs the pool's quote | `ca551ea500e82f507a3adf1a035257496458071096a35af60c603b51` | `stake_test17r992849qr5z75r68t035q6j2aykgkq8zzt2xkhkp3srk5gwnvayn` |
+| `arena` | mint + spend: every duel and bot | `edb2a59fb04b2c05867daa4fe85a86b17edf4f5565631cda1440a21d` | lobby (duel UTxOs): `addr_test1wrkm9fvlkp9jcpvx0k4yl6z6s6chah6024jkx8x6z3q2y8gpckylj` |
+| `arena` minting policy | each duel's thread token and its two bot tokens | policy ID `edb2a59fb04b2c05867daa4fe85a86b17edf4f5565631cda1440a21d` | token names: duel id ‖ `00` (thread), `01` (bot A), `02` (bot B) |
+| `rule_pools` | withdraw-0: only the duel's pools | `4e5026bc2cfc286d91b21d10a76820d33b51a7bb7cbddf7a03724bf7` | `stake_test17p89qf4u9n7zsmv3kgw3pfmgyrfnk5d8hd7tmhm6qdeyhacm4smda` |
+| `rule_cutoff` | withdraw-0: no new orders near the bell | `99833a82d0f592e85ef85f3a24938a405ccd2bed049b2cfd5d0a6265` | `stake_test17zvcxw5z6r6e96z7lp0n5fyn3fq9enfta5zfkt8at59xyegf52sla` |
+| `rule_stretch` | withdraw-0: sell-only final stretch | `b96b95dda5af362bfd73b791536c4341b7ce6c7f6e809450ff312424` | `stake_test17zukh9wa5khnv2lawwmez5mvgdqm0nnv0ahgp9zslucjgfqdkdrha` |
+| `rule_slippage` | withdraw-0: minimum receive vs the pool's quote | `5c338a35ae87b4e6bc48bd4ede484c3b02eeac41a24f84e9db58c653` | `stake_test17pwr8z3446rmfe4ufz75ahjgfsas9m4vgx3ylp8fmdvvv5c6gy86f` |
 
-Each bot sits at its own address: payment credential the `arena` script, stake credential a per-bot tag (blake2b-224 of the duel id, side, payout and claim time). Reference scripts: `arena` at `97e4deca83ab30642af710def08eef5780b5ca73e759e5c4c1ed5e4a96c8c097#0`, the four rules at `aca6bf71c8e45806579fb6a4a7ebc2678badc952a258d990f9c23cc9156828d1#0`–`#3`. Settled duels, with their transactions, are in [deployments/preprod.md](deployments/preprod.md#arena).
+Each bot sits at its own address: payment credential the `arena` script, stake credential a per-bot tag (blake2b-224 of the duel id, side, payout and claim time). Reference scripts: `arena` at `824652cbd69751ddbf52482670b8d586e2bfe3abe08dbadc92ac3287e9a28f81#0`, the four rules at `9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa#0`–`#3`. Settled duels, with their transactions, are in [deployments/preprod.md](deployments/preprod.md#arena-v3-12-dec-2026).
 
 ### Smart-wallet bots
 

@@ -221,7 +221,18 @@ Signing: `signers` lists every key hash the tx needs. For a trade, that's the ag
   made to pay a bot is neither cancelled into it nor able to block its
   cancels. Provenance counts spent inputs only, never reference or
   collateral inputs (H1).
-- **Residual.** On-chain, a bot's agent may still cancel any order that pays
+- **Fills by position (audit 4).** Minswap V2 pays the k-th order of a
+  batch with output k, in an order the batcher picks, and the k-th order of
+  an expired-order cancel (in the ledger's input order) with output k. A
+  fill is an output, before the count of orders, that pays the bot for one
+  of its own orders. When a batch also spent someone else's order paying
+  the bot, none of its outputs count, since nothing says which is whose. A
+  refund counts only up to the ADA its order held (Minswap lets the
+  canceller add more). A transaction whose scripts failed spent nothing.
+- **Residual.** A player can still make the opponent's fill not count, by
+  having an order of their own that pays the opponent's bot batched beside
+  it: the fill stays at the bot's address, and its payout claims it after
+  the duel. On-chain, a bot's agent may still cancel any order that pays
   the bot, or merge any UTxO at its address; that the agents are the app's
   keys, which do neither, is what keeps donations out.
 - These change the arena's hash: they take effect with a new arena version on

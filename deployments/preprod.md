@@ -1,7 +1,7 @@
 # Preprod deployment
 
 The arena is deployed once and serves every duel; its scripts, and duels
-settled on it, are at the end of this file.
+settled on it, are further down this file (v3 is current).
 
 A smart-wallet bot deploys its own instances of its validators: each is
 parameterised by the account's one-shot seeds, owner and rules. So there is no
@@ -70,12 +70,53 @@ scripts with their expected codes: `E_PAYEE`, `E_BUDGET`, `E_MINRECV`,
 
 Minswap's order script is published on preprod as a reference script at `8c98f0530cba144d264fbd2731488af25257d7ce6a0cd1586fc7209363724f03#0`.
 
-## Arena (11 Dec 2026)
+## Arena v3 (12 Dec 2026)
+
+The current arena. It carries the fixes from the internal audit
+([spec/audit-2026-12-12.md](../spec/audit-2026-12-12.md)): no stray unlocks a
+bot's order, the bot's value is exact, only its agent trades, the pool's pair
+is checked, the expiry tip is capped, joins need A's agent too, and the grace
+gather is open. Its house is a private key (`ARENA_HOUSE_MNEMONIC` in the root
+`.env.local`, never committed): it owns the reference scripts and alone may
+unregister the rules. v1 and v2, whose house was account 5 of the public test
+phrase, are retired: their duels can still be cancelled, settled and claimed,
+but none can be joined.
+
+| Script | Hash | Reference script |
+|---|---|---|
+| arena | `edb2a59fb04b2c05867daa4fe85a86b17edf4f5565631cda1440a21d` | `824652cbd69751ddbf52482670b8d586e2bfe3abe08dbadc92ac3287e9a28f81#0` |
+| pools | `4e5026bc2cfc286d91b21d10a76820d33b51a7bb7cbddf7a03724bf7` | `9bdb1555…#0` |
+| cutoff | `99833a82d0f592e85ef85f3a24938a405ccd2bed049b2cfd5d0a6265` | `9bdb1555…#1` |
+| stretch | `b96b95dda5af362bfd73b791536c4341b7ce6c7f6e809450ff312424` | `9bdb1555…#2` |
+| slippage | `5c338a35ae87b4e6bc48bd4ede484c3b02eeac41a24f84e9db58c653` | `9bdb1555…#3` |
+
+Lobby: `addr_test1wrkm9fvlkp9jcpvx0k4yl6z6s6chah6024jkx8x6z3q2y8gpckylj`.
+
+| Deploy step | Tx |
+|---|---|
+| fund the house | [`04a5efa6…`](https://preprod.cardanoscan.io/transaction/04a5efa6d59a31c7c951192da0f5bb847b916c9aade5635aac85c888eda2e9c5) |
+| publish the arena | [`824652cb…`](https://preprod.cardanoscan.io/transaction/824652cbd69751ddbf52482670b8d586e2bfe3abe08dbadc92ac3287e9a28f81) |
+| publish the 4 rules | [`9bdb1555…`](https://preprod.cardanoscan.io/transaction/9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa) |
+| register the 4 rule credentials (the house signs) | [`f4cb1d7d…`](https://preprod.cardanoscan.io/transaction/f4cb1d7d93319f144dbbcb7ea3777015f94591763a585a3c4cd5e0e6380e6542) |
+
+### Duel `919ffac6…09` (10 min, 25 tADA each): the first on v3
+
+| Step | Tx |
+|---|---|
+| open (A signs) | [`01e9018c…`](https://preprod.cardanoscan.io/transaction/01e9018c78d446fe141dac9a5628945b5e933a879a70a02c18e2206512973744) |
+| join (B and A's agent sign: no outsider can take a duel with an agent key of its own) | [`9b2c42a0…`](https://preprod.cardanoscan.io/transaction/9b2c42a0c1aea93fd177cee7e47a90de923aac56c475bf4b614e9083b3c0b0ed) |
+| A's agent buys MIN with 5 ADA (filled: 420.64 MIN) | [`04c94939…`](https://preprod.cardanoscan.io/transaction/04c949394e760c756f175d5127223325fdd1c90e17d6d4e84a40f1e593ac2527) |
+| B's agent tries to trade A's bot | refused by the arena: `E_SIGNER` (not submitted) |
+| A's agent merges the fill | [`0c6e3ec1…`](https://preprod.cardanoscan.io/transaction/0c6e3ec1354cfe921ff8fefcec6809c6d6de9a74e4297644fed051f8b889f8de) |
+| settle after the grace: A 16.71 tADA + 420.64 MIN scores **21.644741**, B holds its 25 tADA and scores **25**: B takes both bots | [`88cbd96d…`](https://preprod.cardanoscan.io/transaction/88cbd96dfe77fbbba93826eaeb9a4b91c04f65dd8ca18c147b086fe0ed2bba52) |
+
+## Arena v2 (11 Dec 2026, retired)
 
 One core script holds every duel and every bot; four rule scripts plug in by
 withdraw-0. Deployed with `off-chain/scripts/arena-preprod.ts deploy`. The house
-is account 5 of the public test phrase. The off-chain library names this
-registry `arena.ARENA_PREPROD`.
+was account 5 of the public test phrase, so anyone could spend its reference
+scripts; v3 replaces it. The off-chain library keeps it in `arena.ARENA_PREPROD`
+as retired.
 
 - **Score.** A bot's score is its ADA plus what its tokens would fetch sold all at once to the duel's pool, after the pool fee and price impact. The settle reads each pool the duel lists as a reference input; leaving one out fails with `E_PRICE`.
 - **Payout.** The winner takes both bots, tokens included, less 3% of the ADA. Within 0.5% of the stake it is a tie and each bot goes back to its player.
