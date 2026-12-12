@@ -1,6 +1,6 @@
 # Bot Brawl
 
-https://github.com/user-attachments/assets/837e7d79-7543-4935-9af1-690fdd8f2a23
+https://github.com/user-attachments/assets/ebad4087-f4f0-406a-a71a-6a1540c521b7
 
 *The 2-minute demo. Full 1080p version: [pitch/bot-brawl-pitch.mp4](https://github.com/kenlau666/mandate/raw/main/pitch/bot-brawl-pitch.mp4).*
 
