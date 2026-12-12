@@ -18,7 +18,8 @@ Built for the Cardano DevX Hackathon 2026 on [cardano-init](https://github.com/i
 
 ## Team
 
-- *(add each team member's name here before submitting)*
+- Ken
+- Paco
 
 The pitch, with who pays, how it earns and why now, is [pitch/bot-brawl-pitch.pdf](pitch/bot-brawl-pitch.pdf).
 
