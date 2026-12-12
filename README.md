@@ -127,7 +127,16 @@ On a smart-wallet bot's page, *Create a token*, then add the MCP server to Claud
 claude mcp add bot-brawl -e BRAWL_URL=http://localhost:5173 -e BRAWL_TOKEN=<token> -- node <this repo>/mcp/dist/index.js
 ```
 
-Codex and other MCP clients take the same command and environment. The client gets the same six tools and the same limits.
+Codex and other MCP clients take the same command and environment. The client gets the same six tools and the same limits. The token card in the app fills in `BRAWL_URL` for you; against the live deployment it is the backend's URL, https://mandate-backend-32937195016.us-central1.run.app (the Vercel site serves the page only).
+
+To check it end to end, a real MCP client starts the server and calls every tool on the bot, then tries three moves its rules must refuse:
+
+```bash
+BRAWL_URL=<backend> BRAWL_TOKEN=<token> just -f mcp/Justfile e2e           # read-only and refused moves; spends nothing
+BRAWL_URL=<backend> BRAWL_TOKEN=<token> just -f mcp/Justfile e2e --spend   # plus a real swap, payment and collect
+```
+
+A run on preprod is recorded in [deployments/preprod.md](deployments/preprod.md#mcp-end-to-end-12-dec-2026).
 
 ## Repository
 

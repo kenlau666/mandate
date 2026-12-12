@@ -117,3 +117,25 @@ Deploy transactions:
 The settle's fee was 0.52 tADA (941 bytes).
 
 A second duel (`6de40421…`) had no trades: it settled as a tie, 25 against 25, each bot refunded: [`47612208…`](https://preprod.cardanoscan.io/transaction/4761220843f969b4ed784561ae08286697c1d13032c9e77a3a3bf1651c86b9a2).
+
+## MCP end to end (12 Dec 2026)
+
+`just -f mcp/Justfile e2e --spend` ([mcp/scripts/e2e.mjs](../mcp/scripts/e2e.mjs)): a real MCP client starts the MCP server over stdio, as Claude Code does, against the live backend on Cloud Run, with a token for a smart-wallet bot (`29f8afda…`, "Buy MIN below price cap": at most 30 ADA a day, 15 ADA an order, 0.0125 ADA a MIN; one payee, its owner).
+
+| Call through the MCP | Result | Tx |
+|---|---|---|
+| list tools | the six tools | |
+| `get_rules`, `quote_swap` 5 ADA | 5 ADA → 420.65 MIN, within the price floor and the per-order cap | |
+| `pay` 1 ADA to an address outside the payees | refused by the payees script: `E_PAYEE` | not submitted |
+| `swap` 16 ADA (cap 15) | refused: `E_BUDGET` (what was left of the day's budget could not cover it, so the budget refused it before the per-order cap) | not submitted |
+| `swap` on ADA/tUSDM, not in the rules | refused before building | |
+| `swap` 5 ADA | a real Minswap V2 order | [`93a901fe…`](https://preprod.cardanoscan.io/transaction/93a901fee68f950737ba297917d718886025a3a0f3191e10d3f587c6b83d4881) |
+| `pay` 1 ADA to the payee "owner" | paid | [`52a126b2…`](https://preprod.cardanoscan.io/transaction/52a126b29440c65009ced6b29c112bd85e56fdfe1e16fbf9723e326569e3ed7f) |
+| (Minswap's batcher fills the order: 420.65 MIN to the bot's inbox) | | |
+| `pay` 1 ADA to "owner" (second run; the day's budget no longer covered a swap, so the script skipped it) | paid | [`8801303a…`](https://preprod.cardanoscan.io/transaction/8801303a4370bacf2920dcd497358e71e4075c8a4875e837279b49405b3ade9c) |
+| `collect_proceeds` | the fill moved from the inbox into the bot: 1,684.09 → 2,104.74 MIN | [`c5311d2d…`](https://preprod.cardanoscan.io/transaction/c5311d2d163d4dc1720abab89fe0313a26af9a56b55f983b0eb9a04e846cb663) |
+| `get_activity` | lists each MCP call and each refusal with its code | |
+
+An earlier hand-run of the same calls placed [`f3cee9e9…`](https://preprod.cardanoscan.io/transaction/f3cee9e9e0150cb1062f9c52910bb1c9b49c3453f0da41224b5bcf942f3b2ddf) (filled for exactly the quoted 420.660785 MIN), paid [`a3be70c2…`](https://preprod.cardanoscan.io/transaction/a3be70c21a55bff5efa4ff928ce555007bd02b794b2f6784d334deaa1e1e7a79) and collected [`bad12284…`](https://preprod.cardanoscan.io/transaction/bad122840b932dcee14fbc8128e02f3659e8c3df6e50192a87fb368dba304c9c).
+
+The backend answers a spend once its transaction is in a block; on preprod that took over a minute once, past the MCP client's default 60 s request timeout, so the script waits up to 5 minutes for each call.

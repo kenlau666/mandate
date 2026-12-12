@@ -12,3 +12,9 @@ test: _install
 
 clean:
     @rm -rf node_modules dist
+
+# Needs BRAWL_URL (the backend) and BRAWL_TOKEN (the bot's token). Add --spend for a
+# real swap, payment and collect on-chain. Not part of `test`: it needs a live chain.
+# End-to-end against a running backend: a real MCP client calls every tool on one bot
+e2e *flags: build
+    @node scripts/e2e.mjs {{flags}}
