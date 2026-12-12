@@ -14,6 +14,8 @@ Each player describes a trading strategy in plain words, for example *"buy dips,
 
 It is a contest of skill between two strategies, played with test ADA on a test network. The outcome is decided by how each bot trades a real market, under the same rules and stake.
 
+**Minswap today, open to any Cardano DEX.** The bots trade on Minswap V2 only because it was the only DEX we could find live on preprod. The arena isn't tied to it: each duel already names its own pools, and adding a DEX means teaching the arena that DEX's order format. We'd like to bring in more DEXs; more venues to trade on means more strategies, and more fun.
+
 Built for the Cardano DevX Hackathon 2026 on [cardano-init](https://github.com/input-output-hk/cardano-init) (Aiken, MeshJS, Yaci DevKit), and on IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) smart wallet.
 
 ## Team
@@ -182,6 +184,8 @@ Each smart-wallet bot deploys its own instances of its validators, parameterised
 
 ### Minswap V2 (third party, what the bots trade on)
 
+The only DEX we found live on preprod; more can be added (see the overview).
+
 | | |
 |---|---|
 | Minswap V2 order script | `da9525463841173ad1230b1d5a1b5d0a3116bbdeb4412327148a1b7a` |
@@ -214,7 +218,7 @@ The backend recipe builds the image with Cloud Build. It keeps the store and the
 
 ## Configuration
 
-`.env` (committed) holds `CARDANO_NETWORK=preprod`, plus the connection details a local devnet writes there while it runs. Secrets go in `.env.local` (gitignored); [`.env.example`](.env.example) lists them: `DEMETER_API_KEY` and `DEMETER_URL` (optional; Koios is the fallback), `LLM_*`, and `KEYSTORE_SECRET`. The backend uses Demeter when a key is set; the browser always reads the chain through Koios, so the owner's revoke and exit never depend on our keys.
+`.env` (committed) holds `CARDANO_NETWORK=preprod`, plus the connection details a local devnet writes there while it runs. Secrets go in `.env.local` (gitignored); [`.env.example`](.env.example) lists them: `DEMETER_API_KEY` and `DEMETER_URL` (optional; Koios is the fallback), `LLM_*`, `KEYSTORE_SECRET`, and `ARENA_HOUSE_MNEMONIC` (only to deploy a new arena version). The backend uses Demeter when a key is set; the browser always reads the chain through Koios, so the owner's revoke and exit never depend on our keys.
 
 ## License
 
