@@ -123,7 +123,26 @@ A tool only builds a transaction. Whether it goes through is up to the account's
 
 ### Use your own agent (MCP)
 
-On a smart-wallet bot's page, *Create a token*, then add the MCP server to Claude Code:
+**Play the arena from Claude Code.** Sign in, and in the garage's *Play from Claude Code* card press *Get a token*. Build the server once, then run the setup line the card shows:
+
+```bash
+just -f mcp/Justfile build
+claude mcp add bot-brawl -e BRAWL_URL=http://localhost:5173 -e BRAWL_TOKEN=mpt_<token> -- node <this repo>/mcp/dist/index.js
+```
+
+Then ask Claude things like "how are my duels going?", "watch my live duel and tell me who's winning" or "my bot is up: tell it to take profit". It gets five tools:
+
+| Tool | What it does |
+|---|---|
+| `list_my_agents` | Your fighters: style, playbook, fight record |
+| `list_my_duels` | Your duels, newest first: your corner, the opponent, the state, the result |
+| `list_open_matches` | Duels waiting for a challenger |
+| `get_duel` | One duel now: time to the bell and to when orders close, the price, both bots' ADA, tokens, score, pending orders and reasoning, who leads, the recent play-by-play |
+| `send_command` | Shout a command to your own bot, the same one the duel page's corner mic sends ("sell everything", "stop buying") |
+
+An arena token (`mpt_…`) can only read your agents and duels and command your own bots. It cannot open or accept a duel, sign anything or move funds: those need your wallet in the web app, and every trade your bot makes still has to pass the arena's rules on-chain. The card's *revoke my MCP tokens* link turns them all off.
+
+**Drive a smart-wallet bot.** On a smart-wallet bot's page, *Create a token* (`mdt_…`), then add the MCP server to Claude Code the same way:
 
 ```bash
 claude mcp add bot-brawl -e BRAWL_URL=http://localhost:5173 -e BRAWL_TOKEN=<token> -- node <this repo>/mcp/dist/index.js

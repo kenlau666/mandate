@@ -128,6 +128,9 @@ export const arenaApi = {
   lobbies: () => r<LobbyBrief[]>("GET", "/api/lobbies").catch(() => [] as LobbyBrief[]),
   duel: (id: string) => r<{ duel: DuelBrief; snapshot: DuelSnapshot | null; events: DuelEvent[] }>("GET", `/api/duels/${id}`),
   command: (id: string, text: string) => r<{ ok: true; side: Side }>("POST", `/api/duels/${id}/command`, { text }),
+  /** A token for an MCP client (Claude Code, Codex…) to play for this player: read duels, command their own bots. Shown once. */
+  arenaToken: () => r<{ token: string }>("POST", "/api/arena/tokens"),
+  revokeArenaTokens: () => r<{ ok: true; revoked: number }>("DELETE", "/api/arena/tokens"),
 };
 
 /** The duel's live stream. Returns a function that closes it. */

@@ -43,7 +43,7 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore, arenaS
   /** The session: a cookie (same origin), or `Authorization: Bearer <session>` (another origin). */
   const sessionToken = (c: Context) => {
     const h = c.req.header("authorization") ?? "";
-    return h.startsWith("Bearer ") && !h.startsWith("Bearer mdt_") ? h.slice(7).trim() : getCookie(c, COOKIE);
+    return h.startsWith("Bearer ") && !h.startsWith("Bearer mdt_") && !h.startsWith("Bearer mpt_") ? h.slice(7).trim() : getCookie(c, COOKIE);
   };
   const owner = (c: Context) => auth.session(sessionToken(c));
   /** The signed-in owner's account, or a 401/404 response. */

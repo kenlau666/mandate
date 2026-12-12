@@ -430,6 +430,62 @@ describe.each([
     expect(await board()).toEqual([]);
   }, 60_000);
 
+  it("lets an MCP client play for a player with an arena token: read, watch and command only their own bot", async () => {
+    const { app, alice, bob, tick } = await rig([3000, 3000], async (ctx) =>
+      ctx.command && /sell|buy/i.test(ctx.command) && ctx.phase === "open" && ctx.tokens === 0 && ctx.pendingOrders === 0
+        ? { action: "buy", pct: 50, reason: `My corner says: ${ctx.command}`, by: "rules" }
+        : { action: "hold", pct: 0, reason: "Waiting.", by: "rules" },
+    );
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Hold unless told.", style: "momentum", aggression: 3 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+
+    const { token } = await alice.call("POST", "/api/arena/tokens");
+    expect(token).toMatch(/^mpt_[0-9a-f]{48}$/);
+    const { token: bobToken } = await bob.call("POST", "/api/arena/tokens");
+    const tool = async (name: string, args: unknown = {}, t = token) => {
+      const res = await app.request(`/api/arena/tools/${name}`, { method: "POST", body: JSON.stringify(args), headers: { "content-type": "application/json", authorization: `Bearer ${t}` } });
+      return { status: res.status, body: (await res.json()) as any };
+    };
+
+    const specs = (await (await app.request("/api/arena/tools")).json()) as { name: string }[];
+    expect(specs.map((x) => x.name)).toEqual(["list_my_agents", "list_my_duels", "list_open_matches", "get_duel", "send_command"]);
+    expect((await tool("list_my_agents")).body.agents.map((x: any) => x.name)).toEqual(["Alpha"]);
+    const matches = (await tool("list_open_matches", {}, bobToken)).body.matches;
+    expect(matches).toMatchObject([{ id: open.duelId, agent: "Alpha", yours: false, stake_ada: 25 }]);
+
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(4000);
+
+    expect((await tool("list_my_duels")).body.duels).toMatchObject([{ id: open.duelId, state: "live", your_side: "a", your_agent: "Alpha", opponent: "Beta", stake_ada: 25 }]);
+    let duel = (await tool("get_duel", { duel_id: open.duelId })).body;
+    expect(duel).toMatchObject({ ok: true, state: "live", your_side: "a", sides: { a: { agent: "Alpha", owner: "you", ada: 25 }, b: { agent: "Beta", owner: "opponent" } } });
+    expect(duel.bell_in_s).toBeGreaterThan(0);
+    expect(duel.watch_url).toContain(`#/duel/${open.duelId}`);
+
+    // The command reaches Alice's bot, which acts on it inside the rules.
+    expect((await tool("send_command", { duel_id: open.duelId, text: "Buy now" })).body).toMatchObject({ ok: true, side: "a" });
+    await tick(6000);
+    duel = (await tool("get_duel", { duel_id: open.duelId })).body;
+    expect(duel.recent.some((e: any) => e.side === "a" && e.kind === "command" && e.title === "Buy now")).toBe(true);
+    expect(duel.recent.some((e: any) => e.side === "a" && e.kind === "trade" && /^Buy/.test(e.title))).toBe(true);
+
+    // Bob's token steers only Bob's bot; a made-up token, or one used as a web session, gets nowhere.
+    expect((await tool("send_command", { duel_id: open.duelId, text: "Sell everything" }, bobToken)).body).toMatchObject({ ok: true, side: "b" });
+    expect((await tool("send_command", { duel_id: "nope", text: "x" })).body).toMatchObject({ ok: false, error: "No such duel" });
+    expect((await tool("get_duel", { duel_id: open.duelId }, `mpt_${"0".repeat(48)}`)).status).toBe(401);
+    const asSession = await app.request("/api/agents", { headers: { authorization: `Bearer ${token}` } });
+    expect(asSession.status).toBe(401);
+    expect((await app.request(`/api/duels/${open.duelId}/command`, { method: "POST", body: JSON.stringify({ text: "x" }), headers: { "content-type": "application/json", authorization: `Bearer ${token}` } })).status).toBe(401);
+
+    // Revoked, it stops working.
+    expect(await alice.call("DELETE", "/api/arena/tokens")).toEqual({ ok: true, revoked: 1 });
+    expect((await tool("list_my_duels")).status).toBe(401);
+  }, 60_000);
+
   it("waits for the chain tip to pass the grace before settling, so the node takes it the first time", async () => {
     const { app, arena, alice, bob, tick, now } = await rig([3000, 5000], async () => ({ action: "hold", pct: 0, reason: "Waiting.", by: "rules" }));
     // The node's tip trails the wall clock by 30 s.

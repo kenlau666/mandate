@@ -7,6 +7,9 @@ import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 
 import type { Arena, WalletInput } from "./arena.js";
+import { ARENA_TOOL_SPECS, callArenaTool, commandBot } from "./arena-tools.js";
+import { hashToken } from "./auth.js";
+import { settings } from "./config.js";
 import { STYLES, type Style, clampDraft, draftPlaybook } from "./playbook.js";
 import type { House, Runner } from "./runner.js";
 import type { DuelRecord, DuelSide, Playbook, Store } from "./store.js";
@@ -298,15 +301,41 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     if (no) return no;
     const m = me(c);
     if (!m) return json(c, { error: "Sign in first" }, 401);
-    const d = store.duel(c.req.param("id"));
-    if (!d) return json(c, { error: "No such duel" }, 404);
-    const side = d.a.ownerPkh === m.pkh ? "a" : d.b?.ownerPkh === m.pkh ? "b" : undefined;
-    if (!side) return json(c, { error: "Only the duel's players can command a bot" }, 403);
-    if (!["live", "lobby"].includes(d.state)) return json(c, { error: "The fight is over" }, 409);
-    const { text } = await c.req.json<{ text: string }>();
-    const t = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-    if (!t) return json(c, { error: "Empty command" }, 400);
-    svc!.runner.command(d.id, side, t);
-    return json(c, { ok: true, side });
+    const { text } = await c.req.json<{ text: string }>().catch(() => ({ text: "" }));
+    const r = commandBot(store, svc!, c.req.param("id"), m.pkh, text);
+    return r.ok ? json(c, r) : json(c, { error: r.error }, r.status);
+  });
+
+  // ------------------------------------------------------------ MCP clients (a player's arena token)
+
+  /**
+   * A token for an MCP client to play the arena for this player: read their
+   * agents and duels, and command their own bots. It cannot open, join, sign or
+   * move funds. Shown once; DELETE revokes all of the player's arena tokens.
+   */
+  app.post("/api/arena/tokens", (c) => {
+    const m = me(c);
+    if (!m) return json(c, { error: "Sign in first" }, 401);
+    const token = `mpt_${randomBytes(24).toString("hex")}`;
+    store.addPlayerToken(hashToken(token), m);
+    return json(c, { token });
+  });
+
+  app.delete("/api/arena/tokens", (c) => {
+    const m = me(c);
+    if (!m) return json(c, { error: "Sign in first" }, 401);
+    return json(c, { ok: true, revoked: store.dropPlayerTokens(m.pkh) });
+  });
+
+  app.get("/api/arena/tools", (c) => json(c, ARENA_TOOL_SPECS));
+
+  app.post("/api/arena/tools/:name", async (c) => {
+    const h = c.req.header("authorization") ?? "";
+    const t = h.startsWith("Bearer mpt_") ? h.slice(7).trim() : "";
+    const player = t ? store.playerToken(hashToken(t)) : undefined;
+    if (!player) return json(c, { error: "A valid arena token is required (the web app's garage: Play from Claude Code)" }, 401);
+    const args = await c.req.json<Record<string, unknown>>().catch(() => ({}));
+    const web = settings.webOrigin.split(",")[0]?.trim() || "http://localhost:5173";
+    return json(c, await callArenaTool(store, svc, player, c.req.param("name"), args ?? {}, web));
   });
 }

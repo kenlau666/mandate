@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountView } from "./AccountView";
 import { FighterSelect, NewAgent, Steps } from "./Agents";
 import { type AccountStatus, type Status, api } from "./api";
+import { ArenaMcp } from "./ArenaMcp";
 import { type DuelBrief, arenaApi } from "./arena-api";
 import { DuelPage } from "./Duel";
 import { Fight } from "./Fight";
@@ -395,6 +396,7 @@ function Home({ go }: { go: (h: string) => void }) {
           })}
         </ul>
       )}
+      <ArenaMcp />
     </section>
   );
 }

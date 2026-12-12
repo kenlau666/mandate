@@ -148,6 +148,8 @@ interface Data {
   chats: Record<string, ChatMessage[]>;
   /** API tokens (MCP), by token hash: account id. */
   tokens: Record<string, { accountId: string; createdAt: number }>;
+  /** Arena player tokens (MCP), by token hash: the player they steer for. */
+  playerTokens: Record<string, { pkh: string; address: string; createdAt: number }>;
   nextEventId: number;
 }
 
@@ -162,6 +164,7 @@ const EMPTY = (): Data => ({
   events: [],
   chats: {},
   tokens: {},
+  playerTokens: {},
   nextEventId: 1,
 });
 
@@ -236,6 +239,21 @@ export class Store {
   }
   token(hash: string) {
     return this.data.tokens[hash];
+  }
+
+  addPlayerToken(hash: string, player: { pkh: string; address: string }) {
+    this.data.playerTokens[hash] = { pkh: player.pkh, address: player.address, createdAt: Date.now() };
+    this.save();
+  }
+  playerToken(hash: string) {
+    return this.data.playerTokens[hash];
+  }
+  /** Revoke every arena token of a player; returns how many there were. */
+  dropPlayerTokens(pkh: string) {
+    const gone = Object.entries(this.data.playerTokens).filter(([, t]) => t.pkh === pkh);
+    for (const [h] of gone) delete this.data.playerTokens[h];
+    this.save();
+    return gone.length;
   }
 
   // ------------------------------------------------------------ the arena
