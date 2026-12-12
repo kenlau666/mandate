@@ -14,9 +14,12 @@
 ////   at the bot's address, plus its cancelled orders, must stay there or go
 ////   into orders that pay it back; only the capped network fee leaves.
 //// - fills beside a bot UTxO: spent with it, or by `Claim` after `claim_after`.
-//// - any transaction that spends a Minswap order must be a `Trade`: an order
-////   whose canceller is this script can be cancelled by spending any arena
-////   input, so every other handler refuses order inputs (`E_MIXED`).
+//// - any transaction that spends a Minswap order must be a `Trade` of a bot:
+////   an order whose canceller is this script can be cancelled by spending any
+////   arena input, so every other handler refuses order inputs (`E_MIXED`),
+////   and so does a stray, whatever its redeemer. Only a bot's marked UTxO
+////   (whose `validate_trade` checks each cancelled order pays it back), or a
+////   fill spent beside it, may sit in a transaction with order inputs.
 ////
 //// Types, helpers and trace codes: `lib/brawl/arena_lib.ak`.
 
@@ -143,8 +146,11 @@ validator arena {
                   )
               }
             // Strays at the lobby (or any address that is not a bot's):
-            // not a duel, anyone may move them.
-            _ -> True
+            // not a duel, anyone may move them, but never beside an order.
+            // Minswap lets any arena input authorise an `OAMSpendScript`
+            // cancel, and a stray runs no trade check, so a stray spent with
+            // `Trade` must not pass `E_MIXED` above on the redeemer alone.
+            _ -> rule(order_inputs(self) == [], @"E_MIXED")
           }
       },
     }

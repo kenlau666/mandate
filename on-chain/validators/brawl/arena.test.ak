@@ -1027,6 +1027,56 @@ test a_stray_cannot_unlock_an_order() fail {
   )
 }
 
+/// A stray at `address`, spent with `Trade` beside bot A's order, the order's
+/// value paid to a stranger (audit 12 Dec 2026, F1).
+fn stray_trade_tx(address: Address) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [
+      at(6, out(address, lovelace(2 * ada))),
+      at(8, order_out(good_order())),
+    ],
+    outputs: [out(key_addr(stranger), lovelace(11 * ada))],
+  }
+}
+
+test a_stray_spent_as_a_trade_cannot_unlock_an_order() fail {
+  spend_loose(Trade, 6, stray_trade_tx(lobby(arena_hash)))
+}
+
+test a_stray_with_a_key_stake_part_cannot_unlock_an_order() fail {
+  spend_loose(
+    Trade,
+    6,
+    stray_trade_tx(
+      Address {
+        payment_credential: Script(arena_hash),
+        stake_credential: Some(address.Inline(VerificationKey(stranger))),
+      },
+    ),
+  )
+}
+
+test a_stray_claimed_cannot_unlock_an_order() fail {
+  spend_loose(
+    claim_redeemer(key_addr(a_key)),
+    6,
+    stray_trade_tx(lobby(arena_hash)),
+  )
+}
+
+test a_stray_moves_as_a_trade_without_orders() {
+  // The fix only refuses order inputs: strays still move freely.
+  spend_loose(
+    Trade,
+    6,
+    Transaction {
+      ..transaction.placeholder,
+      inputs: [at(6, out(lobby(arena_hash), lovelace(5 * ada)))],
+    },
+  )
+}
+
 // ---------------------------------------------------------------- rules
 
 fn with_rule(d: DuelDatum, hash, settings: Data) -> Transaction {
