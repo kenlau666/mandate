@@ -27,6 +27,8 @@ export interface Arena {
   defaultTerms(feeTo: string): DuelTerms;
   listDuels(): Promise<DuelView[]>;
   getDuel(id: string): Promise<DuelView | undefined>;
+  /** Whether the duel's arena version takes an open gather in the grace (v3 on); else each bot merges its own. */
+  canGather(duel: DuelView): boolean;
   quote(pool: string, direction: "buy" | "sell", amountIn: bigint): Promise<bigint>;
   readPrices(pools: string[]): Promise<PoolPrice[]>;
   /** The time of the chain's latest block (ms), when the arena can tell; the node judges validity against it. */
@@ -63,6 +65,8 @@ function bind(lib: ArenaLib, fetcher: IFetcher, reg: ArenaRegistry, now: () => n
     defaultTerms: (feeTo: string) => lib.DEFAULT_TERMS(feeTo),
     listDuels: () => lib.listDuels(fetcher, reg),
     getDuel: (id: string) => lib.getDuel(fetcher, reg, id),
+    /** Whether the duel's arena version takes an open gather in the grace (v3 on). */
+    canGather: (duel: DuelView) => reg.versions.find((v) => v.version === duel.version)?.gather === true,
     quote: (pool: string, direction: "buy" | "sell", amountIn: bigint) => lib.quote(fetcher, pool, direction, amountIn),
     readPrices: (pools: string[]) => lib.readPrices(fetcher, pools),
     tipTime: async () => (lib.tipTime ? lib.tipTime(fetcher) : undefined),
@@ -92,6 +96,7 @@ export function fakeArena(chain: Chain, opts: FakeOptions = {}): Arena {
     mode: "fake",
     fake,
     ...bind(fake.lib(), chain.provider, FAKE_REGISTRY, fake.now),
+    canGather: () => fake.gather,
     async sign(txHex, signers, keys) {
       let tx = txHex;
       for (const k of keys) if (signers.includes(k.pkh)) tx = fakeSign(tx, k.pkh);

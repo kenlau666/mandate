@@ -116,6 +116,14 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     changeAddress: w?.changeAddress || m.address,
     collateral: w?.collateral,
   });
+  /**
+   * An open or a join is the player's alone: the house never signs one. The
+   * wallet's UTxOs come from the client: when they were the house's, the house
+   * once signed away its own funds at /submit (audit A1). /submit now signs
+   * nothing; this refuses such a tx early, with a clear reason.
+   */
+  const playerOnly = (signers: string[]): string | undefined =>
+    signers.includes(svc!.house.pkh) ? "That wallet lists the house's UTxOs: use your own wallet's." : undefined;
 
   /** Open a duel: the agent key is made here; the player's wallet signs the returned tx. */
   app.post("/api/duels", async (c) => {
@@ -136,6 +144,11 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     } catch (e) {
       store.deleteDuelKey(side.keyId);
       return json(c, { error: `Could not build the open: ${errText(e)}` }, 400);
+    }
+    const notYours = playerOnly(built.signers);
+    if (notYours) {
+      store.deleteDuelKey(side.keyId);
+      return json(c, { error: notYours }, 400);
     }
     store.putDuel({
       id: built.duelId,
@@ -180,6 +193,11 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
       store.deleteDuelKey(side.keyId);
       return json(c, { error: `Could not build the join: ${errText(e)}` }, 400);
     }
+    const notYours = playerOnly(built.signers);
+    if (notYours) {
+      store.deleteDuelKey(side.keyId);
+      return json(c, { error: notYours }, 400);
+    }
     store.updateDuel(d.id, (x) => {
       const old = x.pendingJoins[m.pkh];
       if (old) store.deleteDuelKey(old.keyId);
@@ -190,14 +208,14 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     return json(c, { txHex: built.txHex, signers: built.signers, mode: arena.mode });
   });
 
-  /** The player's signed open or join: the house adds its signature if the tx needs it, then it goes out. */
+  /** The player's signed open or join goes out as it is: the house never signs one (audit A1). */
   app.post("/api/duels/:id/submit", async (c) => {
     const no = need(c);
     if (no) return no;
     const m = me(c);
     if (!m) return json(c, { error: "Sign in first" }, 401);
     const { txHex } = await c.req.json<{ txHex: string }>();
-    const { arena, house } = svc!;
+    const { arena } = svc!;
     let id: string;
     try {
       id = arena.txId(txHex);
@@ -207,8 +225,7 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     const it = issued.get(id);
     if (!it || it.duelId !== c.req.param("id") || it.pkh !== m.pkh) return json(c, { error: "This server did not build that transaction for you" }, 400);
     try {
-      const signed = await arena.sign(txHex, it.signers, [house]);
-      const hash = await arena.submit(signed);
+      const hash = await arena.submit(txHex);
       issued.delete(id);
       store.updateDuel(it.duelId, (x) => (x.txs[it.step] = hash));
       store.addDuelEvent({

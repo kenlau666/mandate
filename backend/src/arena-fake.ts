@@ -60,6 +60,8 @@ export interface FakeOptions {
   startPrice?: number;
   /** Shorter duels for demos and tests. */
   lengthMs?: number;
+  /** Take the grace gather, like arena v3 (default); false acts like v2, where only the bot merges. */
+  gather?: boolean;
 }
 
 interface FakeOrder {
@@ -161,6 +163,7 @@ export class ArenaError extends Error {
 
 export class FakeArena {
   readonly now: () => number;
+  readonly gather: boolean;
   private rand: () => number;
   private blockMs: number;
   private fillMs: [number, number];
@@ -179,6 +182,7 @@ export class FakeArena {
 
   constructor(opts: FakeOptions = {}) {
     this.now = opts.now ?? Date.now;
+    this.gather = opts.gather ?? true;
     this.rand = mulberry32(opts.seed ?? (Date.now() & 0xffffffff));
     this.blockMs = opts.blockMs ?? 1500;
     this.fillMs = opts.fillMs ?? [4000, 9000];
@@ -683,6 +687,7 @@ export class FakeArena {
       },
       async buildGather({ duel, side, payer, now }) {
         self.advance();
+        if (!self.gather) throw new ArenaError("E_SIG", "this arena version takes no gather");
         if (duel.bell === undefined || now < duel.bell || now >= duel.bell + duel.terms.graceMs) {
           throw new ArenaError("E_SIG", "a gather is open only in the grace");
         }

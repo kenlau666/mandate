@@ -62,6 +62,11 @@ export interface ArenaVersion {
   status: "open" | "draining" | "retired";
   arena: { hash: string; ref: TxInput };
   rules: Record<RuleName, { hash: string; ref: TxInput }>;
+  /**
+   * Takes an open gather in the grace (audit F3, from v3). v1 and v2 refuse
+   * one: there each bot merges its own fills with its agent.
+   */
+  gather?: boolean;
 }
 export interface ArenaRegistry {
   networkId: 0 | 1;
@@ -939,6 +944,7 @@ export async function buildGather(p: {
   const graceEnd = duel.bell + t.graceMs;
   if (p.now < duel.bell || p.now >= graceEnd) throw new Error("A gather is open only in the grace after the bell");
   const v = versionOf(p.reg, duel.version);
+  if (!v.gather) throw new Error(`Arena v${v.version} takes no gather: the bot merges its own fills`);
   const r = await refs(p.fetcher, v);
   await loadMinswapRef(p.fetcher);
   const open = bot.orders.length ? await p.fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD.orderAddress) : [];

@@ -1,5 +1,7 @@
 import { type Data, type IFetcher, type UTxO, deserializeDatum, mConStr0, mConStr1 } from "@meshsdk/core";
 import { addressToData } from "@contracts-library/meshjs";
+import { sha3_256 } from "@noble/hashes/sha3";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 
 /**
  * Minswap V2 on preprod, from the Minswap SDK's published constants. The
@@ -128,14 +130,44 @@ export interface PoolState {
 /** The NFT every Minswap V2 pool UTxO holds ("MSP"). */
 const POOL_NFT_NAME = "4d5350";
 
-/** Read a Minswap V2 pool by its LP token: the UTxO at the pool address holding the pool NFT and that LP token. */
+type AssetData = { fields: { bytes: string }[] };
+
+/** The name Minswap V2 gives a pool's LP token: sha3_256(sha3_256(a) ‖ sha3_256(b)), each asset as policy ‖ name. */
+export function lpNameOf(a: { policy: string; name: string }, b: { policy: string; name: string }): string {
+  const h = (x: { policy: string; name: string }) => sha3_256(hexToBytes(x.policy + x.name));
+  const ha = h(a);
+  const hb = h(b);
+  const both = new Uint8Array(ha.length + hb.length);
+  both.set(ha);
+  both.set(hb, ha.length);
+  return bytesToHex(sha3_256(both));
+}
+
+/** Whether a pool datum's pair (fields 1 and 2) is the one an LP token is named after. */
+function tradesPair(plutusData: string, lpName: string): boolean {
+  try {
+    const d = deserializeDatum<{ fields: AssetData[] }>(plutusData);
+    const asset = (x: AssetData) => ({ policy: x.fields[0].bytes, name: x.fields[1].bytes });
+    return lpNameOf(asset(d.fields[1]), asset(d.fields[2])) === lpName;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Read a Minswap V2 pool by its LP token: the UTxO at the pool address holding
+ * the pool NFT and that LP token, whose pair the LP token is named after. A
+ * pool of ADA against the LP token itself holds it too: the arena refuses
+ * that one, and so does this (audit A2).
+ */
 export async function readPool(fetcher: IFetcher, pool: Pick<PoolInfo, "lpPolicy" | "lpName">): Promise<PoolState> {
   const lpUnit = pool.lpPolicy + pool.lpName;
   const isPool = (u: UTxO) =>
     u.output.address === MINSWAP_V2_PREPROD_POOL_ADDRESS &&
     Boolean(u.output.plutusData) &&
     u.output.amount.some((a) => a.unit === pool.lpPolicy + POOL_NFT_NAME) &&
-    u.output.amount.some((a) => a.unit === lpUnit);
+    u.output.amount.some((a) => a.unit === lpUnit) &&
+    tradesPair(u.output.plutusData!, pool.lpName);
   // More than one UTxO may carry the marks (a stray copy with dust in it); the
   // live pool is the deepest.
   const lovelace = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? 0);

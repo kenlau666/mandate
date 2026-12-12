@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { TITLES, hasBundledBlueprint, validatorCode } from "./blueprint.js";
 import { DAY_MS, WALLET_TOKEN_NAME, deriveAccount, guardRulesToData } from "./bot/account.js";
-import { MINSWAP_V2_PREPROD, ORDER_DEPOSIT_LOVELACE, quoteExactIn, swapExactInDatum } from "./bot/minswap.js";
+import { MINSWAP_V2_PREPROD, ORDER_DEPOSIT_LOVELACE, lpNameOf, quoteExactIn, swapExactInDatum } from "./bot/minswap.js";
 import { spendWindow } from "./bot/txs.js";
 import type { AccountKeys, BotRules } from "./bot/types.js";
 
@@ -134,6 +134,14 @@ describe.skipIf(!hasBundledBlueprint())("bot account", () => {
   it("allows the owner and the order address as recipients", () => {
     expect(account.allowedRecipients).toContain(keys.ownerAddress);
     expect(account.allowedRecipients).toContain(MINSWAP_V2_PREPROD.orderAddress);
+  });
+});
+
+describe("Minswap V2 pool identity", () => {
+  it("names the ADA/MIN LP token after its pair, as Minswap and the arena do", () => {
+    // The same vector is checked in on-chain/validators/brawl/arena.test.ak.
+    const min = { policy: "e16c2dc8ae937e8d3790c7fd7168d7b994621ba14ca11415f39fed72", name: "4d494e" };
+    expect(lpNameOf({ policy: "", name: "" }, min)).toBe("6c3ea488e6ff940bb6fb1b18fd605b5931d9fefde6440117015ba484cf321200");
   });
 });
 

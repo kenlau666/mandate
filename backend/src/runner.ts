@@ -394,12 +394,16 @@ export class Runner {
         });
       }
       if (now < graceEnd) {
-        // The grace: no orders. The house gathers each bot, both sides: cancels
-        // its pending orders and merges its fills into it, unsigned by the bot
-        // and using no action, so the settle counts everything even if a side
-        // used up its actions or would rather keep value out (audit F3).
+        // The grace: no orders. From arena v3 the house gathers each bot, both
+        // sides: cancels its pending orders and merges its fills into it,
+        // unsigned by the bot and using no action, so the settle counts
+        // everything even if a side used up its actions (audit F3). v2 refuses
+        // a gather: there each bot cancels and merges with its own agent.
+        const gather = this.arena.canGather(view);
         for (const side of SIDES) {
-          if (view.bots[side]) await this.gather(d, view, side);
+          if (!view.bots[side]) continue;
+          if (gather) await this.gather(d, view, side);
+          else if (d[side]) await this.botStep(d, view, side, d[side]!);
         }
       } else {
         for (const side of SIDES) this.watchFills(d, view, side);

@@ -39,7 +39,7 @@
 use aiken/builtin
 use aiken/collection/dict
 use aiken/collection/list
-use aiken/crypto.{ScriptHash, VerificationKeyHash, blake2b_224}
+use aiken/crypto.{ScriptHash, VerificationKeyHash, blake2b_224, sha3_256}
 use aiken/interval.{Finite}
 use aiken/primitive/bytearray
 use brawl/minswap.{LpAsset, OrderDatum}
@@ -344,8 +344,17 @@ pub fn field(data: Data, index: Int) -> Data {
 
 // ------------------------------------------------------------ pools and scores
 
+/// The name Minswap V2 gives a pool's LP token, from the pool's pair:
+/// `sha3_256(sha3_256(a.policy ‖ a.name) ‖ sha3_256(b.policy ‖ b.name))`.
+pub fn lp_name_of(a: LpAsset, b: LpAsset) -> AssetName {
+  let h = fn(x: LpAsset) { sha3_256(bytearray.concat(x.policy_id, x.asset_name)) }
+  sha3_256(bytearray.concat(h(a), h(b)))
+}
+
 /// A pool among the reference inputs: at the Minswap V2 pool script, holding
-/// the pool NFT and the LP token that names it.
+/// the pool NFT and the LP token that names it, and trading the pair that
+/// LP token is named after. Holding the LP token is not enough: a pool of
+/// ADA against the LP token itself holds it too (audit A2).
 pub fn pool_for(self: Transaction, lp: LpAsset) -> Option<Input> {
   list.find(
     self.reference_inputs,
@@ -353,7 +362,18 @@ pub fn pool_for(self: Transaction, lp: LpAsset) -> Option<Input> {
       and {
         i.output.address.payment_credential == Script(minswap_pool_hash),
         assets.quantity_of(i.output.value, minswap_lp_policy, minswap_pool_nft) == 1,
+        lp.policy_id == minswap_lp_policy,
         assets.quantity_of(i.output.value, lp.policy_id, lp.asset_name) > 0,
+        // Only a real pool holds the pool NFT, so its datum is a pool datum:
+        // the pair at fields 1 and 2.
+        when i.output.datum is {
+          InlineDatum(pd) -> {
+            expect asset_a: LpAsset = field(pd, 1)
+            expect asset_b: LpAsset = field(pd, 2)
+            lp_name_of(asset_a, asset_b) == lp.asset_name
+          }
+          _ -> False
+        },
       }
     },
   )

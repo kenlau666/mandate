@@ -174,6 +174,8 @@ async function deploy() {
       {
         version,
         status: "open",
+        // This build's arena takes the grace gather (audit F3).
+        gather: true,
         arena: { hash: core.hash, ref: ref("arena") },
         rules: Object.fromEntries(arena.RULE_NAMES.map((n) => [n, { hash: rules[n].hash, ref: ref(`rule-${n}`) }])) as arena.ArenaVersion["rules"],
       },

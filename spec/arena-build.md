@@ -179,5 +179,14 @@ Signing: `signers` lists every key hash the tx needs. For a trade, that's the ag
 - **Expiry tip (F4).** An order's expiry tip (Minswap's `max_tip`) must be
   between 0 and 0.5 tADA (`E_ORDER`): unbounded, it let an "expired cancel" carry
   a bot's ADA out of the duel.
+- **Pools (A2).** A pool by reference must trade the pair its LP token is
+  named after (Minswap V2's `sha3_256(sha3_256(a) ‖ sha3_256(b))`), not just
+  hold the LP token: otherwise the pool of ADA against the LP token itself
+  could price the settle and the slippage rule. `readPool` checks the same.
+- **Versions.** `ArenaVersion.gather` marks a version that takes the gather
+  (from v3). On one without it (v2) the runner keeps the bots' own grace
+  merges and cancels.
+- **The house signs no open or join (A1).** `/submit` sends the player's
+  signed tx as it is, and a build that would need the house's key is refused.
 - These change the arena's hash: they take effect with a new arena version on
   preprod. v2 stays as deployed until then.

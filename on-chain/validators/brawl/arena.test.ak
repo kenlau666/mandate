@@ -2,7 +2,7 @@ use aiken/interval
 use brawl/arena
 use brawl/arena_lib.{
   BotDatum, Cancel, Claim, DuelDatum, Join, Open, Player, Settle, Trade,
-  WithDuel, bot_address_of, duel_id, lobby, minswap_lp_policy,
+  WithDuel, bot_address_of, duel_id, lobby, lp_name_of, minswap_lp_policy,
   minswap_order_hash, minswap_pool_hash, minswap_pool_nft, tag_of, token_name,
 }
 use brawl/arena_rules
@@ -39,8 +39,9 @@ const min_policy = #"55555555555555555555555555555555555555555555555555555555"
 
 const min_name = #"4d494e"
 
+/// What Minswap V2 names the ADA/MIN LP token (`lp_name_of`, checked below).
 const lp_name =
-  #"6c706c706c706c706c706c706c706c706c706c706c706c706c706c706c706c70"
+  #"4dbbe3f560e3919d108040b65b59a5bcac5acb4e3964fa0bf4d97bb52cb7717c"
 
 const ada = 1_000_000
 
@@ -1354,6 +1355,117 @@ fn pool_ref() -> Input {
         |> assets.add(minswap_lp_policy, lp_name, 1_000),
       datum: InlineDatum(pool_datum),
       reference_script: None,
+    },
+  )
+}
+
+/// A real Minswap pool of ADA against the ADA/MIN LP token itself, as on
+/// preprod (3e65aa5e...#1): it holds the pool NFT and the duel's LP token too.
+fn lp_token_pool_ref() -> Input {
+  let datum: Data = PoolFields(
+    #"",
+    LpAsset { policy_id: #"", asset_name: #"" },
+    LpAsset { policy_id: minswap_lp_policy, asset_name: lp_name },
+    275_507_767,
+    4_927_041,
+    15_424_952_249,
+    5,
+    5,
+  )
+  at(
+    12,
+    Output {
+      address: Address {
+        payment_credential: Script(minswap_pool_hash),
+        stake_credential: None,
+      },
+      value: lovelace(9_427_041)
+        |> assets.add(minswap_lp_policy, minswap_pool_nft, 1)
+        |> assets.add(minswap_lp_policy, lp_name, 15_425_876_564),
+      datum: InlineDatum(datum),
+      reference_script: None,
+    },
+  )
+}
+
+test the_lp_name_of_preprod_ada_min() {
+  lp_name_of(
+    LpAsset { policy_id: #"", asset_name: #"" },
+    LpAsset {
+      policy_id: #"e16c2dc8ae937e8d3790c7fd7168d7b994621ba14ca11415f39fed72",
+      asset_name: #"4d494e",
+    },
+  ) == #"6c3ea488e6ff940bb6fb1b18fd605b5931d9fefde6440117015ba484cf321200"
+}
+
+test the_test_pool_is_named_after_its_pair() {
+  lp_name_of(
+    LpAsset { policy_id: #"", asset_name: #"" },
+    LpAsset { policy_id: min_policy, asset_name: min_name },
+  ) == lp_name
+}
+
+/// Audit A2: a settler referencing the pool of ADA against the LP token, in
+/// place of the ADA/MIN pool, would score A's MIN at 0 and pay B: refused.
+test settle_with_the_lp_token_pool_fails() fail {
+  settle(
+    Transaction {
+      ..settle_with(
+        lovelace(15 * ada) |> assets.merge(mins(20_000)),
+        lovelace(20 * ada),
+        [
+          out(
+            key_addr(b_key),
+            lovelace(33_950_000) |> assets.merge(mins(20_000)),
+          ),
+          out(key_addr(a_key), lovelace(3 * ada)),
+          out(key_addr(fee_key), lovelace(450_000)),
+        ],
+      ),
+      reference_inputs: [lp_token_pool_ref()],
+    },
+  )
+}
+
+/// Listed before the real pool, the LP-token pool is skipped: the real pool
+/// prices A's MIN, so paying B is still refused (without the fix, the first
+/// match would have priced it).
+test the_lp_token_pool_listed_first_does_not_price_the_settle() {
+  let tx =
+    settle_with(
+      lovelace(15 * ada) |> assets.merge(mins(20_000)),
+      lovelace(20 * ada),
+      [
+        out(
+          key_addr(b_key),
+          lovelace(33_950_000) |> assets.merge(mins(20_000)),
+        ),
+        out(key_addr(a_key), lovelace(3 * ada)),
+        out(key_addr(fee_key), lovelace(450_000)),
+      ],
+    )
+  !settle(
+    Transaction {
+      ..tx,
+      reference_inputs: [lp_token_pool_ref(), ..tx.reference_inputs],
+    },
+  )
+}
+
+/// Audit A2 on the slippage rule: the LP-token pool cannot set the floor.
+test slippage_with_the_lp_token_pool_fails() fail {
+  let sell =
+    order_data(home(1), OAMSpendScript(arena_hash), 2 * ada, 900_000, False, 1)
+  let tx = with_rule(joined(), cutoff_rule, setting(300))
+  arena_rules.rule_slippage.withdraw(
+    arena_hash,
+    house,
+    setting(0),
+    Script(cutoff_rule),
+    Transaction {
+      ..tx,
+      reference_inputs: [lp_token_pool_ref()],
+      outputs: [bot_out(1, lovelace(15_500_000), 1), order_out(sell)],
     },
   )
 }

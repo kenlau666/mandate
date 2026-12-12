@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { KoiosProvider, MeshWallet, deserializeAddress } from "@meshsdk/core";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { createApp } from "./app.js";
 import { fakeArena } from "./arena.js";
@@ -29,6 +29,9 @@ async function player() {
   return { wallet, address, pkh: deserializeAddress(address).pubKeyHash };
 }
 
+/** Whether the rig's arena takes the grace gather (v3) or only the bots' own merges (v2). */
+let rigGather = true;
+
 /** A backend on the fake arena with its own clock, two signed-in players and a tick. */
 async function rig(
   fillMs: [number, number],
@@ -39,7 +42,7 @@ async function rig(
   let t = Date.now();
   const store = new Store(temp());
   const keystore = new Keystore("test", temp());
-  const arena = fakeArena(chain, { now: () => t, seed: 11, blockMs: 1000, fillMs, lengthMs: 4 * 60_000 });
+  const arena = fakeArena(chain, { now: () => t, seed: 11, blockMs: 1000, fillMs, lengthMs: 4 * 60_000, gather: rigGather });
   const house = await loadHouse(store, keystore, chain);
   const runner = new Runner(arena, store, keystore, chain, house, { decide, decideMs: 6000, orderLifeMs });
   const { app } = createApp(chain, store, keystore, { arena, runner, house });
@@ -66,7 +69,7 @@ async function rig(
     }
   };
 
-  return { app, store, arena, runner, alice, bob, tick, now: () => t };
+  return { app, store, arena, runner, house, alice, bob, tick, now: () => t };
 }
 
 describe("fake arena", () => {
@@ -214,9 +217,16 @@ describe("fake arena", () => {
   });
 });
 
-describe("a whole duel through the API and the runner (fake arena, fast clock)", () => {
+describe.each([
+  ["v3, the house gathers in the grace", true],
+  ["v2, each bot merges its own in the grace", false],
+])("a whole duel through the API and the runner (fake arena, fast clock; %s)", (_, gather) => {
+  beforeEach(() => {
+    rigGather = gather;
+  });
+
   it("creates agents, opens, joins, trades with reasons, takes a command, settles and deletes the keys", async () => {
-    const { app, store, alice, bob, tick } = await rig([3000, 5000], async (ctx) => {
+    const { app, store, house, alice, bob, tick } = await rig([3000, 5000], async (ctx) => {
       // A: buys at once, then follows its rules; B: plain rules.
       if (ctx.agentName === "Alpha" && ctx.tokens === 0 && ctx.phase === "open" && ctx.pendingOrders === 0 && !ctx.command)
         return { action: "buy" as const, pct: 60, reason: "Opening position.", by: "rules" as const };
@@ -232,6 +242,8 @@ describe("a whole duel through the API and the runner (fake arena, fast clock)",
     await expect(bob.call("GET", `/api/agents/${alpha.id}`)).rejects.toThrow(/404/);
 
     // 2. Open (Alice signs once) and join (Bob signs once).
+    // A wallet that lists the house's funds is refused: the house signs no open or join (audit A1).
+    await expect(alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: house.address } })).rejects.toThrow(/house/);
     const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
     expect(open.signers).toContain(alice.pkh);
     await expect(bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, bob.pkh) })).rejects.toThrow(/did not build/);
