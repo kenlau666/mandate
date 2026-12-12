@@ -216,6 +216,12 @@ export class Runner {
     return { id, pkh: k.pkh };
   }
 
+  /** A duel agent's key as a signer, for the join A's agent co-signs (audit C1). */
+  async agentSigner(keyId: string, pkh: string) {
+    const wallet = await this.keyWallet(keyId);
+    return wallet ? [{ pkh, wallet }] : [];
+  }
+
   private async keyWallet(keyId: string) {
     const hit = this.wallets.get(keyId);
     if (hit) return hit;

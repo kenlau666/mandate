@@ -91,7 +91,9 @@ describe("fake arena", () => {
     expect(duel.bots.a?.lovelace).toBe(25n * ADA);
 
     const joinTx = await lib.buildJoin({ fetcher: f, reg, wallet: { utxos: [], changeAddress: b.address }, duel, b: { key: b.pkh, agent: "bb", payout: b.address }, now: t });
-    await fake.submit(fakeSign(joinTx.txHex, b.pkh));
+    // Without A's agent, nobody joins (audit C1).
+    await expect(fake.submit(fakeSign(joinTx.txHex, b.pkh))).rejects.toThrow(/E_SIG/);
+    await fake.submit(fakeSign(fakeSign(joinTx.txHex, b.pkh), "aa"));
     t += 1000;
     duel = (await lib.getDuel(f, reg, open.duelId))!;
     expect(duel.status).toBe("live");
@@ -177,7 +179,7 @@ describe("fake arena", () => {
     let duel = (await lib.getDuel(f, reg, open.duelId))!;
     // The default claimAfter waits for the latest settle: join by, length, grace.
     expect(duel.a.claimAfter).toBe(terms.joinBy + terms.lengthMs + terms.graceMs);
-    await fake.submit(fakeSign((await lib.buildJoin({ fetcher: f, reg, wallet: { utxos: [], changeAddress: b.address }, duel, b: { key: b.pkh, agent: "bb", payout: b.address }, now: t })).txHex, b.pkh));
+    await fake.submit(fakeSign(fakeSign((await lib.buildJoin({ fetcher: f, reg, wallet: { utxos: [], changeAddress: b.address }, duel, b: { key: b.pkh, agent: "bb", payout: b.address }, now: t })).txHex, b.pkh), "aa"));
     t += 1000;
     duel = (await lib.getDuel(f, reg, open.duelId))!;
     // A's one action buys; the fill lands and A cannot merge it.

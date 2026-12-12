@@ -209,7 +209,20 @@ Signing: `signers` lists every key hash the tx needs. For a trade, that's the ag
   reads transaction inputs from the provider (Blockfrost/Demeter tx info,
   Koios `tx_utxos`). The claim spends inline-datum UTxOs as such and leaves
   datum-hash ones.
-- **Residual.** The agent keys are the backend's: a duel whose agents a
-  player holds (built outside this app) could still merge a donation.
+- **Joins need A's agent (C1).** The join is signed by B and by A's agent.
+  A's agent is the app's key, and `/submit` adds its signature only to a
+  join the app built, whose agent is the app's too: so both agents of every
+  duel are the app's, and no outsider can join with an agent of their own
+  and merge a donation.
+- **The bot's own orders (C2, H2).** `DuelView.bots[side].orders` lists only
+  orders that pay the bot back on fill and refund, are cancellable by the
+  arena (`OAMSpendScript(arena)`), and were placed by a transaction that
+  spent the bot's token. The runner cancels nothing else: an order someone
+  made to pay a bot is neither cancelled into it nor able to block its
+  cancels. Provenance counts spent inputs only, never reference or
+  collateral inputs (H1).
+- **Residual.** On-chain, a bot's agent may still cancel any order that pays
+  the bot, or merge any UTxO at its address; that the agents are the app's
+  keys, which do neither, is what keeps donations out.
 - These change the arena's hash: they take effect with a new arena version on
   preprod. v2 stays as deployed until then.

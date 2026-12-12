@@ -677,7 +677,7 @@ export class FakeArena {
         self.advance();
         if (now > duel.terms.joinBy) throw new ArenaError("E_JOINBY", "too late to join");
         const claimAfter = b.claimAfter ?? duel.terms.joinBy + duel.terms.lengthMs + duel.terms.graceMs;
-        return self.built("join", { duelId: duel.id, b: { ...b, claimAfter } }, [b.key, pkhOf(wallet.changeAddress)]);
+        return self.built("join", { duelId: duel.id, b: { ...b, claimAfter } }, [b.key, duel.a.agent, pkhOf(wallet.changeAddress)]);
       },
       async buildTrade({ duel, side, orders, cancel, signer, collateral, now }) {
         self.advance();

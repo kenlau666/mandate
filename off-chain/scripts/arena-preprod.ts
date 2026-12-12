@@ -214,7 +214,7 @@ async function join() {
     now: Date.now(),
     start: await arena.tipTime(provider),
   });
-  await send("join (B signs)", built, [B], d);
+  await send("join (B and A's agent sign)", built, [B, await W.agentA()], d);
   const after = await duelNow();
   console.log(`bell ${new Date(after.view.bell!).toISOString()}`);
 }

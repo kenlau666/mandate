@@ -274,7 +274,11 @@ fn validate_join(
         nd == DuelDatum { ..d, b: Some(b), bell: Some(lo + d.length) },
         claim_after_ok(b, d),
       }, @"E_STATE"),
-    rule(signed(self, b.key), @"E_SIGNER"),
+    // B joins, and A's agent agrees (audit C1): B picks its own agent, and
+    // an outsider's agent could merge its own donation and buy the win. A's
+    // agent is the app's key, which signs only joins the app built, whose
+    // agent is the app's too.
+    rule(signed(self, b.key) && signed(self, d.a.agent), @"E_SIGNER"),
     rule(bot_created(self.outputs, arena, id, side_b, b, d.stake), @"E_STAKE"),
   }
 }

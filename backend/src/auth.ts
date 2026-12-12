@@ -1,6 +1,23 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { checkSignature, deserializeAddress } from "@meshsdk/core";
+import { Ed25519PublicKey, getPublicKeyFromCoseKey } from "@meshsdk/core-cst";
+
+/**
+ * Whether the COSE key that signed is the address's payment key. Mesh's
+ * `checkSignature` also takes the address's stake key, and the stake part of
+ * a base address is the signer's own choice: without this, anyone could sign
+ * in as any player's payment key hash with an address of that hash and their
+ * own stake key (audit H3).
+ */
+function signedByPaymentKey(address: string, coseKey: string): boolean {
+  try {
+    const pub = getPublicKeyFromCoseKey(coseKey).toString("hex");
+    return Ed25519PublicKey.fromHex(pub as never).hash().hex() === deserializeAddress(address).pubKeyHash;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Owner sign-in: the wallet signs a one-time message (CIP-30 signData) and
@@ -27,7 +44,7 @@ export class Auth {
     let used: (typeof live)[number] | undefined;
     for (const n of live) {
       const hex = Buffer.from(n.nonce, "utf8").toString("hex");
-      if (await checkSignature(hex, signature, address).catch(() => false)) {
+      if (signedByPaymentKey(address, signature.key) && (await checkSignature(hex, signature, address).catch(() => false))) {
         used = n;
         break;
       }

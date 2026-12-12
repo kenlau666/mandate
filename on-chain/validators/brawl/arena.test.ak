@@ -282,12 +282,18 @@ fn join_tx(next: DuelDatum) -> Transaction {
     outputs: [duel_out(next), bot_out(2, lovelace(stake), 0)],
     mint: tok(2),
     validity_range: interval.between(join_from, join_from + 100_000),
-    extra_signatories: [b_key],
+    extra_signatories: [b_key, a_agent],
   }
 }
 
 fn join(tx) -> Bool {
   spend(opened(), Join, 0, tx)
+}
+
+/// Audit C1: a join without A's agent (an outsider with its own agent).
+test join_without_a_agent_fails() fail {
+  let tx = join_tx(joined())
+  join(Transaction { ..tx, extra_signatories: [b_key] })
 }
 
 test join_a_duel() {

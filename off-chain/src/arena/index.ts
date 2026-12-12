@@ -503,7 +503,7 @@ export const ORDER_BATCHER_FEE = 2_000_000n;
 /** What a batcher takes for refunding an expired order. */
 const EXPIRY_TIP = 500_000n;
 
-function orderDatum(p: {
+export function orderDatum(p: {
   arenaHash: string;
   home: string;
   pool: string;
@@ -528,14 +528,18 @@ function orderDatum(p: {
   ]);
 }
 
-function readOrder(u: UTxO): { receiver: string; view: OrderView } | undefined {
+function readOrder(u: UTxO): { receiver: string; refund: string; canceller?: string; view: OrderView } | undefined {
   if (!u.output.plutusData) return undefined;
   try {
     const f = deserializeDatum<Json>(u.output.plutusData).fields as Json[];
     const step = f[6].fields as Json[];
     const expiry = opt(f[8]);
+    const by = f[0] as { constructor: number | bigint; fields: { bytes: string }[] };
     return {
       receiver: serializeAddressObj(f[3] as AddressJson, 0),
+      refund: serializeAddressObj(f[1] as AddressJson, 0),
+      // OAMSpendScript(hash): cancellable by spending an input of that script.
+      canceller: Number(by.constructor) === 1 ? by.fields[0].bytes : undefined,
       view: {
         input: u.input,
         direction: Number(step[0].constructor) === 1 ? "buy" : "sell",
@@ -667,6 +671,8 @@ export async function txInputs(fetcher: IFetcher, hash: string): Promise<TxIn[] 
     output_index?: number;
     tx_index?: number;
     address?: string;
+    reference?: boolean;
+    collateral?: boolean;
     amount?: { unit: string }[];
     payment_addr?: { bech32: string };
     asset_list?: { policy_id: string; asset_name: string }[];
@@ -700,9 +706,16 @@ export async function txInputs(fetcher: IFetcher, hash: string): Promise<TxIn[] 
     }
   }
   if (!raw) return undefined;
-  const ins = raw.map(norm);
+  // Spent inputs only: Blockfrost also lists reference and collateral inputs,
+  // and a tx that only reads the bot's UTxO did not spend it (audit H1).
+  const ins = raw.filter((r) => !r.reference && !r.collateral).map(norm);
   txInputsCache.set(hash, ins);
   return ins;
+}
+
+/** Whether the transaction `hash` spent a UTxO holding `unit` (the bot's token). */
+export async function spentBy(fetcher: IFetcher, hash: string, unit: string): Promise<boolean> {
+  return (await txInputs(fetcher, hash))?.some((x) => x.units.includes(unit)) ?? false;
 }
 
 /**
@@ -735,8 +748,7 @@ export async function sortFills(
     let ours = 0;
     for (const i of ins ?? []) {
       if (i.address !== MINSWAP_V2_PREPROD.orderAddress) continue;
-      const placed = await txInputs(fetcher, i.txHash);
-      if (placed?.some((x) => x.units.includes(botUnit))) ours++;
+      if (await spentBy(fetcher, i.txHash, botUnit)) ours++;
     }
     const sorted = [...group].sort((x, y) => x.input.outputIndex - y.input.outputIndex);
     fills.push(...sorted.slice(0, ours));
@@ -752,6 +764,23 @@ async function tokensOf(fetcher: IFetcher, pools: string[]): Promise<string[]> {
   for (const pool of pools) {
     if (!poolTokens.has(pool)) poolTokens.set(pool, await poolToken(fetcher, pool));
     out.push(poolTokens.get(pool)!);
+  }
+  return out;
+}
+
+/**
+ * The bot's own pending orders: paying it back on fill and refund,
+ * cancellable by the arena, and placed by a transaction that spent the bot's
+ * token. An order someone else made to pay this address is not the bot's: the
+ * runner would cancel it into the bot (a donation, audit C2), or, with
+ * another canceller, fail every cancel and gather (audit H2).
+ */
+export async function ownOrders(fetcher: IFetcher, orderUtxos: UTxO[], address: string, arenaHash: string, botUnit: string): Promise<OrderView[]> {
+  const out: OrderView[] = [];
+  for (const o of orderUtxos) {
+    const r = readOrder(o);
+    if (!r || r.receiver !== address || r.refund !== address || r.canceller !== arenaHash) continue;
+    if (await spentBy(fetcher, o.input.txHash, botUnit)) out.push(r.view);
   }
   return out;
 }
@@ -788,10 +817,7 @@ async function viewOf(
       tokens: assetsOf(bag),
       fills,
       others,
-      orders: orderUtxos.flatMap((o) => {
-        const r = readOrder(o);
-        return r && r.receiver === address ? [r.view] : [];
-      }),
+      orders: await ownOrders(fetcher, orderUtxos, address, v.arena.hash, unit),
     };
   }
   const status: DuelStatus = !d.b || d.bell === undefined ? "lobby" : now < d.bell ? "live" : "frozen";
@@ -890,6 +916,8 @@ export async function buildJoin(p: {
       datum: { type: "inline", data: botDatum(0) },
     }),
     guard.pubKey({ keyHash: b.key }),
+    // A's agent agrees to the join (audit C1): the app signs only joins it built.
+    guard.pubKey({ keyHash: duel.a.agent }),
     validity({ from, until }),
   ];
   const built = await txBuilder(p.fetcher, p.reg.networkId).build(parts, {

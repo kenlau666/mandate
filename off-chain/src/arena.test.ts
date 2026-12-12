@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deserializeAddress, serializeAddressObj } from "@meshsdk/core";
+import { deserializeAddress, serializeAddressObj, serializeData } from "@meshsdk/core";
 
 import { arena } from "./index.js";
 import { bundledBlueprint } from "./blueprint.js";
@@ -144,5 +144,42 @@ describe("which fills count (audit A4, A6)", () => {
       [min],
     );
     expect(r.fills).toHaveLength(0);
+  });
+});
+
+describe("which orders are the bot's (audit C2, H1, H2)", () => {
+  const arenaHash = "ab".repeat(28);
+  const home = arena.botAddress(arenaHash, "7a".repeat(28), 0);
+  const botUnit = arenaHash + "01" + "cd".repeat(28);
+  const pool = arena.PREPROD_ADA_MIN_POOL;
+  const datum = (canceller: string, receiver = home) => {
+    const d = arena.orderDatum({ arenaHash: canceller, home: receiver, pool, buy: true, amount: 5_000_000n, minReceive: 1n, batcherFee: 2_000_000n, expiresAt: 1 });
+    return serializeData(d);
+  };
+  const order = (tx: string, plutusData: string) =>
+    ({ input: { txHash: tx, outputIndex: 0 }, output: { address: MINSWAP_V2_PREPROD.orderAddress, amount: [{ unit: "lovelace", quantity: "9000000" }], plutusData } }) as never;
+  // "t1" spent the bot's UTxO (its own trade); "t2" only read it as a reference input; "t3" is someone's wallet.
+  const inputs: Record<string, unknown[]> = {
+    t1: [{ tx_hash: "m", output_index: 0, address: home, amount: [{ unit: "lovelace" }, { unit: botUnit }] }],
+    t2: [
+      { tx_hash: "m", output_index: 0, address: home, amount: [{ unit: "lovelace" }, { unit: botUnit }], reference: true },
+      { tx_hash: "w", output_index: 0, address: "addr_test1someone", amount: [{ unit: "lovelace" }] },
+    ],
+    t3: [{ tx_hash: "w", output_index: 1, address: "addr_test1someone", amount: [{ unit: "lovelace" }] }],
+  };
+  const fetcher = { fetchTxInfo: async (h: string) => ({ inputs: inputs[h] }) } as never;
+
+  it("lists an order the bot placed", async () => {
+    expect(await arena.ownOrders(fetcher, [order("t1", datum(arenaHash))], home, arenaHash, botUnit)).toHaveLength(1);
+  });
+  it("ignores an order paying the bot that someone else placed, even reading the bot by reference", async () => {
+    expect(await arena.ownOrders(fetcher, [order("t3", datum(arenaHash)), order("t2", datum(arenaHash))], home, arenaHash, botUnit)).toHaveLength(0);
+  });
+  it("ignores an order the arena cannot cancel", async () => {
+    expect(await arena.ownOrders(fetcher, [order("t1", datum("cc".repeat(28)))], home, arenaHash, botUnit)).toHaveLength(0);
+  });
+  it("does not count a reference input as spent", async () => {
+    expect(await arena.spentBy(fetcher, "t2", botUnit)).toBe(false);
+    expect(await arena.spentBy(fetcher, "t1", botUnit)).toBe(true);
   });
 });

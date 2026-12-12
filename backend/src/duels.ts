@@ -208,14 +208,18 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     return json(c, { txHex: built.txHex, signers: built.signers, mode: arena.mode });
   });
 
-  /** The player's signed open or join goes out as it is: the house never signs one (audit A1). */
+  /**
+   * The player's signed open or join. The house never signs one (audit A1);
+   * a join this server built also gets A's agent's signature, which the arena
+   * requires (audit C1), so nobody joins without this server.
+   */
   app.post("/api/duels/:id/submit", async (c) => {
     const no = need(c);
     if (no) return no;
     const m = me(c);
     if (!m) return json(c, { error: "Sign in first" }, 401);
     const { txHex } = await c.req.json<{ txHex: string }>();
-    const { arena } = svc!;
+    const { arena, runner } = svc!;
     let id: string;
     try {
       id = arena.txId(txHex);
@@ -225,7 +229,9 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     const it = issued.get(id);
     if (!it || it.duelId !== c.req.param("id") || it.pkh !== m.pkh) return json(c, { error: "This server did not build that transaction for you" }, 400);
     try {
-      const hash = await arena.submit(txHex);
+      const d = store.duel(it.duelId);
+      const agentA = it.step === "join" && d ? await runner.agentSigner(d.a.keyId, d.a.agentPkh) : [];
+      const hash = await arena.submit(it.step === "join" ? await arena.sign(txHex, it.signers, agentA) : txHex);
       issued.delete(id);
       store.updateDuel(it.duelId, (x) => (x.txs[it.step] = hash));
       store.addDuelEvent({
