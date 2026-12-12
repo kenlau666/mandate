@@ -13,7 +13,11 @@
 ////   bell, cancels and merges until the grace ends). Value
 ////   at the bot's address, plus its cancelled orders, must stay there or go
 ////   into orders that pay it back; only the capped network fee leaves.
-//// - fills beside a bot UTxO: spent with it, or by `Claim` after `claim_after`.
+////   In the grace, anyone may also gather a bot: cancel its orders and merge
+////   its fills into its UTxO, unsigned, paying the fee themselves and using
+////   no action, so a player cannot keep value out of the settle.
+//// - fills beside a bot UTxO: spent with it, or by `Claim` after `claim_after`
+////   (no earlier than the settle opens: `join_by + length + grace`).
 //// - any transaction that spends a Minswap order must be a `Trade` of a bot:
 ////   an order whose canceller is this script can be cancelled by spending any
 ////   arena input, so every other handler refuses order inputs (`E_MIXED`),
@@ -31,6 +35,7 @@ use brawl/arena_lib.{
   ArenaMint, ArenaSpend, BotDatum, Cancel, Claim, DuelDatum, Join, Open, Player,
   Settle, Trade, WithDuel, arena_inputs, arena_token, bot_address_of, bps,
   claim_max_fee, covers, duel_id, holds, is_order, lobby, lower_bound,
+  max_expiry_tip,
   order_datum, order_inputs, outputs_holding, pool_datums, referenced_duel, rule,
   score, side_a, side_b, signed, sum, tag_of, thread_prefix, token_name,
   upper_bound, value_at,
@@ -176,7 +181,14 @@ fn duel_datum_sane(d: DuelDatum) -> Bool {
     d.fee_bps <= bps,
     d.tie_bps >= 0,
     d.grace >= 0,
+    claim_after_ok(d.a, d),
   }
+}
+
+/// A player's leftovers may be claimed only once the settle can open, at the
+/// latest bell plus the grace: before that they belong in the duel.
+fn claim_after_ok(p: Player, d: DuelDatum) -> Bool {
+  p.claim_after >= d.join_by + d.length + d.grace
 }
 
 /// A bot output: exactly the stake and its token, at its tagged address,
@@ -260,6 +272,7 @@ fn validate_join(
         duel_output_ok(next, arena, id),
         assets.lovelace_of(next.value) >= assets.lovelace_of(own.output.value),
         nd == DuelDatum { ..d, b: Some(b), bell: Some(lo + d.length) },
+        claim_after_ok(b, d),
       }, @"E_STATE"),
     rule(signed(self, b.key), @"E_SIGNER"),
     rule(bot_created(self.outputs, arena, id, side_b, b, d.stake), @"E_STAKE"),
@@ -419,7 +432,7 @@ fn new_order_ok(
   let o = order_datum(output)
   expect SwapExactIn { swap_amount_option, .. }: SwapExactInStep = o.step
   expect Some(expiry): Option<List<Int>> = o.expiry_setting_opt
-  expect [expires_at, _tip] = expiry
+  expect [expires_at, tip] = expiry
   and {
     o.canceller == OAMSpendScript(arena),
     o.success_receiver == home,
@@ -432,6 +445,8 @@ fn new_order_ok(
       _ -> False
     },
     expires_at <= bell,
+    tip >= 0,
+    tip <= max_expiry_tip,
   }
 }
 
@@ -466,18 +481,43 @@ fn validate_trade(
     |> assets.merge(list.map(orders, fn(o) { o.value }) |> sum)
     |> assets.merge(assets.from_lovelace(self.fee))
   expect [next] = outputs_holding(self.outputs, arena, name)
+  // The bot's own side signs a trade, pays its fee and uses an action. In the
+  // grace, anyone may instead gather the bot: no new orders, at least one fill
+  // or order taken in, every input's value home, the fee paid by the gatherer
+  // and no action used. So the house or the other side can pull a bot's fills
+  // and pending orders into the settle even when its own side will not.
+  let by_bot = signed(self, p.agent) || signed(self, p.key)
+  let gather = and {
+      orders == [],
+      when lower_bound(self.validity_range) is {
+        Some(lo) -> lo >= bell
+        None -> False
+      },
+      hi <= bell + d.grace,
+      list.length(ins) + list.length(cancelled) >= 2,
+    }
+  let counted = if by_bot {
+    actions + 1
+  } else {
+    actions
+  }
+  let value_kept = if by_bot {
+    value_out
+  } else {
+    assets.merge(value_out, assets.from_lovelace(-self.fee))
+  }
   and {
     rule(
       duel == id && list.all(ins, fn(i) { i.output.address == home }),
       @"E_MIXED",
     ),
-    rule(signed(self, p.agent) || signed(self, p.key), @"E_SIGNER"),
+    rule(by_bot || gather, @"E_SIGNER"),
     // New orders before the bell; cancels and merges until the grace ends.
     rule(hi <= bell || orders == [] && hi <= bell + d.grace, @"E_LATE"),
     rule(
       next.address == home && next.datum == InlineDatum(
-        BotDatum { actions: actions + 1 },
-      ) && actions + 1 <= d.max_actions,
+        BotDatum { actions: counted },
+      ) && counted <= d.max_actions,
       @"E_ACTIONS",
     ),
     rule(
@@ -491,7 +531,7 @@ fn validate_trade(
       @"E_ORDER",
     ),
     rule(self.fee <= d.max_tx_fee, @"E_FEE"),
-    rule(covers(value_out, value_in), @"E_LEAK"),
+    rule(covers(value_kept, value_in), @"E_LEAK"),
     rule(
       orders == [] || list.all(
         d.rules,

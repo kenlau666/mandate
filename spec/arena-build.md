@@ -83,7 +83,7 @@ export interface PlayerInput {
   key: string;            // player's payment key hash (signs open/join)
   agent: string;          // the bot's fresh agent key hash
   payout: string;         // bech32 address
-  claimAfter?: number;    // default: joinBy + lengthMs (the latest possible bell)
+  claimAfter?: number;    // default and minimum: joinBy + lengthMs + graceMs (the latest the settle can open)
 }
 
 export interface OrderView {
@@ -128,6 +128,7 @@ export function buildJoin(p: { fetcher: IFetcher; reg: ArenaRegistry; wallet: Wa
 export function tipTime(fetcher: IFetcher): Promise<number | undefined>;
 export function buildTrade(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; orders: OrderIntent[]; cancel: TxInput[]; signer: string /* agent or player key hash */; collateral: WalletInput; now: number }): Promise<Built>;
 export function buildMerge(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; signer: string; collateral: WalletInput; now: number }): Promise<Built>;
+export function buildGather(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; payer: WalletInput; now: number }): Promise<Built>; // in the grace, anyone; payer pays
 export function buildSettle(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; collateral: WalletInput; now: number }): Promise<Built & { preview: SettlePreview }>; // from bell + graceMs
 export function buildCancel(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; wallet: WalletInput; now: number }): Promise<Built>;
 export function buildClaim(p: { fetcher: IFetcher; reg: ArenaRegistry; address: string; preimage: { duelId: string; side: Side; payout: string; claimAfter: number }; collateral: WalletInput; now: number }): Promise<Built>;
@@ -155,3 +156,28 @@ Signing: `signers` lists every key hash the tx needs. For a trade, that's the ag
 - **Pools.** They live in the duel datum (`pools`, field 13; `grace` is field 14). The pools rule reads them there, and its own settings are unused.
 - **Defaults.** `stretchMs` 0; `maxTxFee` 1.2 tADA, since a trade with orders costs about 0.81.
 - **Runner.** At the cutoff, cancel any unfilled order, then merge, using the grace if needed.
+
+
+## Change, 12 Dec 2026: audit fixes (`spec/audit-2026-12-12.md`)
+
+- **Strays (F1).** A stray at the arena address never sits beside a Minswap
+  order input, whatever its redeemer: any arena input authorises an
+  `OAMSpendScript(arena)` cancel, so a stray spent with `Trade` let anyone
+  cancel any bot's order and keep it.
+- **Claims (F2).** Each player's `claimAfter` must be at least
+  `joinBy + lengthMs + graceMs` (checked at the open for A and the join for
+  B; `E_STATE`). Leftovers stay in the duel until the settle can open. This is
+  also the builders' default.
+- **Gather (F3).** In the grace (`bell <= lower bound`, `upper bound <= bell +
+  graceMs`), anyone may `Trade` a bot unsigned: no new orders, at least one
+  fill or order of the bot taken in, everything back in the bot's UTxO, the
+  fee paid by the gatherer, the action count unchanged. `buildGather` builds
+  it, and the runner sends it for both bots in the grace with the house
+  paying, so a side cannot keep fills or pending orders out of the settle by
+  not merging or by using up its actions. Fills that land after the grace still
+  go to their own side's claim.
+- **Expiry tip (F4).** An order's expiry tip (Minswap's `max_tip`) must be
+  between 0 and 0.5 tADA (`E_ORDER`): unbounded, it let an "expired cancel" carry
+  a bot's ADA out of the duel.
+- These change the arena's hash: they take effect with a new arena version on
+  preprod. v2 stays as deployed until then.

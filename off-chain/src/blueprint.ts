@@ -49,6 +49,8 @@ export const TITLES = {
   payees: "full_recipient_allow_list.full_recipient_allow_list.withdraw",
   txFee: "fee_cap.fee_cap.withdraw",
   guard: "order_guard.order_guard.withdraw",
+  /** The guard for accounts made from 12 Dec 2026: also refuses expiring (tipped) orders. */
+  guardV2: "order_guard.order_guard_v2.withdraw",
   revoked: "revoked.revoked.withdraw",
   inbox: "inbox.inbox.spend",
   refs: "refs.refs.spend",

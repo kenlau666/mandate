@@ -55,7 +55,7 @@ const join_from = 400_000
 
 const bell = 1_000_000
 
-const claim_after = 1_600_000
+const claim_after = 1_720_000
 
 const grace = 120_000
 
@@ -475,6 +475,172 @@ test order_in_the_grace_fails() fail {
     Transaction {
       ..trade_tx(good_order()),
       validity_range: interval.between(bell, bell + 10_000),
+    },
+  )
+}
+
+// ---------------------------------------------------------------- gather
+// In the grace anyone may gather a bot (audit 12 Dec 2026, F3): unsigned by
+// the bot, its fills and orders into its UTxO, the fee paid by the gatherer,
+// no action used.
+
+/// The house gathers a 400 MIN fill into bot A (which has used 5 actions),
+/// paying the fee from its own input.
+fn gather_tx(from: Int, to: Int, actions_after: Int, bot_lovelace: Int) {
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [
+      at(1, bot_out(1, lovelace(stake), 3)),
+      at(2, out(home(1), mins(400))),
+      at(3, out(key_addr(house), lovelace(5 * ada))),
+    ],
+    reference_inputs: [at(0, duel_out(joined()))],
+    outputs: [
+      bot_out(1, lovelace(bot_lovelace) |> assets.merge(mins(400)), actions_after),
+      out(key_addr(house), lovelace(4_700_000)),
+    ],
+    fee: 300_000,
+    validity_range: interval.between(from, to),
+    extra_signatories: [house],
+  }
+}
+
+fn gather(tx) -> Bool {
+  spend(BotDatum { actions: 3 }, Trade, 1, tx)
+}
+
+test anyone_gathers_a_bot_in_the_grace() {
+  gather(gather_tx(bell, bell + grace, 3, stake))
+}
+
+test a_gather_when_the_actions_are_used_up() {
+  // max_actions is 3 and the bot used them all: a gather still works.
+  gather(gather_tx(bell + 10_000, bell + 60_000, 3, stake))
+}
+
+test a_gather_before_the_bell_fails() fail {
+  gather(gather_tx(bell - 1, bell + grace, 3, stake))
+}
+
+test a_gather_after_the_grace_fails() fail {
+  gather(gather_tx(bell, bell + grace + 1, 3, stake))
+}
+
+test a_gather_charging_the_bot_its_fee_fails() fail {
+  gather(gather_tx(bell, bell + grace, 3, stake - 300_000))
+}
+
+test a_gather_using_an_action_fails() fail {
+  gather(gather_tx(bell, bell + grace, 4, stake))
+}
+
+test a_gather_with_nothing_to_gather_fails() fail {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      inputs: [
+        at(1, bot_out(1, lovelace(stake), 3)),
+        at(3, out(key_addr(house), lovelace(5 * ada))),
+      ],
+      outputs: [
+        bot_out(1, lovelace(stake), 3),
+        out(key_addr(house), lovelace(4_700_000)),
+      ],
+    },
+  )
+}
+
+test a_gather_cancels_a_pending_order() {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      inputs: [
+        at(1, bot_out(1, lovelace(stake), 3)),
+        at(4, order_out(good_order())),
+        at(3, out(key_addr(house), lovelace(5 * ada))),
+      ],
+      outputs: [
+        bot_out(1, lovelace(stake + 9 * ada), 3),
+        out(key_addr(house), lovelace(4_700_000)),
+      ],
+    },
+  )
+}
+
+test a_gather_taking_an_order_value_fails() fail {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      inputs: [
+        at(1, bot_out(1, lovelace(stake), 3)),
+        at(4, order_out(good_order())),
+        at(3, out(key_addr(house), lovelace(5 * ada))),
+      ],
+      outputs: [
+        bot_out(1, lovelace(stake), 3),
+        out(key_addr(house), lovelace(13_700_000)),
+      ],
+    },
+  )
+}
+
+test a_gather_placing_an_order_fails() fail {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      outputs: [
+        bot_out(1, lovelace(stake - 9 * ada) |> assets.merge(mins(400)), 3),
+        order_out(good_order()),
+        out(key_addr(house), lovelace(4_700_000)),
+      ],
+    },
+  )
+}
+
+// ---------------------------------------------------------------- tips and claims
+
+test trade_with_a_big_expiry_tip_fails() fail {
+  let tip: Option<List<Int>> = Some([900_000, 500_001])
+  trade(trade_tx(OrderDatum { ..good_order(), expiry_setting_opt: tip }))
+}
+
+test trade_with_a_negative_expiry_tip_fails() fail {
+  let tip: Option<List<Int>> = Some([900_000, -1])
+  trade(trade_tx(OrderDatum { ..good_order(), expiry_setting_opt: tip }))
+}
+
+test open_with_an_early_claim_after_fails() fail {
+  // A's leftovers would be claimable before the settle opens.
+  let a = Player { ..player_a(), claim_after: join_by + length + grace - 1 }
+  let d = DuelDatum { ..opened(), a }
+  mint(
+    Open { seed: seed() },
+    Transaction {
+      ..open_tx(d),
+      outputs: [
+        duel_out(d),
+        Output {
+          ..bot_out(1, lovelace(stake), 0),
+          address: bot_address_of(arena_hash, id(), 1, a),
+        },
+      ],
+    },
+  )
+}
+
+test join_with_an_early_claim_after_fails() fail {
+  let b = Player { ..player_b(), claim_after: 0 }
+  let nd = DuelDatum { ..opened(), b: Some(b), bell: Some(bell) }
+  join(
+    Transaction {
+      ..join_tx(nd),
+      outputs: [
+        duel_out(nd),
+        Output {
+          ..bot_out(2, lovelace(stake), 0),
+          address: bot_address_of(arena_hash, id(), 2, b),
+        },
+      ],
     },
   )
 }

@@ -162,6 +162,7 @@ export function compileDraft(
     }),
     expiresAt: now + draft.expiresInDays * 86_400_000,
     budgetRule: "no-deposit",
+    guardRule: "no-tip",
   };
 }
 

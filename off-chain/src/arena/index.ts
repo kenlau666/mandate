@@ -171,7 +171,10 @@ export interface PlayerInput {
   agent: string;
   /** Bech32 payout address. */
   payout: string;
-  /** Default: joinBy + lengthMs (the latest the bell can ring). */
+  /**
+   * Default: joinBy + lengthMs + graceMs (the latest the settle can open). The
+   * arena refuses anything earlier: leftovers belong in the duel until then.
+   */
   claimAfter?: number;
 }
 
@@ -350,7 +353,15 @@ export function botAddress(arenaHash: string, tag: string, networkId: 0 | 1): st
   );
 }
 
-const claimAfterOf = (p: PlayerInput, t: Pick<DuelTerms, "joinBy" | "lengthMs">) => p.claimAfter ?? t.joinBy + t.lengthMs;
+/** The earliest `claimAfter` the arena accepts: the latest the settle can open. */
+export const earliestClaim = (t: Pick<DuelTerms, "joinBy" | "lengthMs" | "graceMs">) => t.joinBy + t.lengthMs + t.graceMs;
+const claimAfterOf = (p: PlayerInput, t: Pick<DuelTerms, "joinBy" | "lengthMs" | "graceMs">) => p.claimAfter ?? earliestClaim(t);
+/** A new player's `claimAfter`, as the arena will check it at the open or the join. */
+function newClaimAfter(p: PlayerInput, t: DuelTerms): number {
+  const at = claimAfterOf(p, t);
+  if (at < earliestClaim(t)) throw new Error(`claimAfter ${at} is before the settle can open (${earliestClaim(t)})`);
+  return at;
+}
 
 function botAddressOf(arenaHash: string, id: string, side: Side, p: PlayerInput, t: DuelTerms, networkId: 0 | 1) {
   return botAddress(arenaHash, tagOf(id, side, p.payout, claimAfterOf(p, t)), networkId);
@@ -678,7 +689,7 @@ export async function buildOpen(p: {
   const seed = p.wallet.utxos.find((u) => u.input.outputIndex < 256);
   if (!seed) throw new Error("The wallet has no UTxO to name the duel after");
   const id = duelId(seed.input);
-  const a: PlayerInput = { ...p.a, claimAfter: claimAfterOf(p.a, p.terms) };
+  const a: PlayerInput = { ...p.a, claimAfter: newClaimAfter(p.a, p.terms) };
   const parts: PartEntry[] = [
     spend.pubKey({ utxo: seed }),
     mint.plutus({
@@ -729,7 +740,7 @@ export async function buildJoin(p: {
   const from = second(Math.min(p.start ?? p.now - 60_000, p.now));
   const until = Math.min(second(p.now + 5 * 60_000), duel.terms.joinBy - (duel.terms.joinBy % 1000));
   if (until <= p.now) throw new Error("Too late to join this duel");
-  const b: PlayerInput = { ...p.b, claimAfter: claimAfterOf(p.b, duel.terms) };
+  const b: PlayerInput = { ...p.b, claimAfter: newClaimAfter(p.b, duel.terms) };
   const bell = from + duel.terms.lengthMs;
   const deposit = lovelaceOf(bagOf([duel.utxo]));
   const parts: PartEntry[] = [
@@ -904,6 +915,62 @@ export async function buildMerge(p: {
   now: number;
 }): Promise<Built> {
   return buildTrade({ ...p, orders: [], cancel: [] });
+}
+
+/**
+ * In the grace after the bell, gather a bot: cancel its pending orders and
+ * merge its fills into its UTxO, so the settle counts them. Anyone may send it
+ * (the house, or the other side): the bot signs nothing and uses no action,
+ * and `payer` pays the network fee and lends the collateral. The arena
+ * refuses it before the bell or after the grace.
+ */
+export async function buildGather(p: {
+  fetcher: IFetcher;
+  reg: ArenaRegistry;
+  duel: DuelView;
+  side: Side;
+  payer: WalletInput;
+  now: number;
+}): Promise<Built> {
+  const { duel, side } = p;
+  const bot = duel.bots[side];
+  if (!bot || duel.bell === undefined || !duel.utxo) throw new Error("This bot is not live");
+  const t = duel.terms;
+  const graceEnd = duel.bell + t.graceMs;
+  if (p.now < duel.bell || p.now >= graceEnd) throw new Error("A gather is open only in the grace after the bell");
+  const v = versionOf(p.reg, duel.version);
+  const r = await refs(p.fetcher, v);
+  await loadMinswapRef(p.fetcher);
+  const open = bot.orders.length ? await p.fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD.orderAddress) : [];
+  const cancelled = bot.orders.flatMap((o) => open.filter((u) => u.input.txHash === o.input.txHash && u.input.outputIndex === o.input.outputIndex));
+  // A UTxO with only a datum hash would need its datum in the tx: leave it.
+  const fills = bot.fills.filter((f) => f.output.plutusData || !f.output.dataHash);
+  if (!fills.length && !cancelled.length) throw new Error("Nothing to gather");
+  const all = bagOf([bot.utxo, ...fills, ...cancelled]);
+  const collateralUtxo = p.payer.collateral ?? p.payer.utxos[0];
+  if (!collateralUtxo) throw new Error("No collateral");
+  const from = Math.max(Math.ceil(duel.bell / 1000) * 1000, second(p.now - 60_000));
+  const until = second(Math.min(graceEnd, p.now + 3 * 60_000));
+  if (from > p.now || until <= p.now) throw new Error("Too late for a gather");
+  const parts = (): PartEntry[] => [
+    spend.plutus({ utxo: bot.utxo, script: { reference: r.arena }, datum: "inline", redeemer: { data: TRADE } }),
+    ...fills.map((f) => spend.plutus({ utxo: f, script: { reference: r.arena }, datum: "none", redeemer: { data: TRADE } })),
+    ...cancelled.map((c) =>
+      spend.plutus({ utxo: c, script: { reference: MINSWAP_REF_UTXO(c) }, datum: "inline", redeemer: { data: CANCEL_ORDER } }),
+    ),
+    referenceInput({ utxo: duel.utxo! }),
+    // Everything home, the action count unchanged: the gatherer pays the fee.
+    output({ label: "bot", address: bot.address, value: valueOf(all), datum: { type: "inline", data: botDatum(bot.actions) } }),
+    collateralPart({ utxo: collateralUtxo }),
+    validity({ from, until }),
+  ];
+  return buildWithFee(
+    p.fetcher,
+    p.reg.networkId,
+    parts,
+    { changeAddress: p.payer.changeAddress, utxos: p.payer.utxos },
+    t.maxTxFee,
+  );
 }
 
 /**

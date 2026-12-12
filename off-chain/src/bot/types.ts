@@ -41,6 +41,14 @@ export interface BotRules {
    * accounts made before it used; their scripts must still derive the same.
    */
   budgetRule?: "no-deposit";
+  /**
+   * Which order guard the account uses. "no-tip" (every account made from
+   * 12 Dec 2026): `order_guard_v2`, which also refuses orders with an expiry
+   * setting, since anyone may cancel an expired Minswap order and keep its tip
+   * (audit F5). Absent: `order_guard` v1, as older accounts use; their scripts
+   * must still derive the same.
+   */
+  guardRule?: "no-tip";
 }
 
 /** Who owns the account, who acts for it, and the seeds that make it unique. */

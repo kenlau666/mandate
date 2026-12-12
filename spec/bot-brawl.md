@@ -67,7 +67,12 @@ for each output `o` at `order_script` whose datum is a `SwapExactIn` order with
 a specific amount (`sold` is the swap amount when it sells asset A, ADA; else
 0). Anything else gives 0. The deposit is not spent: `order_guard` forces the
 order's success and refund receiver to be the inbox and its canceller to be
-the owner, so it can only come back to the account. Deposits only offset ADA
+the owner, and `order_guard_v2` refuses any expiry setting (an expired
+Minswap order may be cancelled by anyone, who keeps its `max_tip` of ADA), so
+it can only come back to the account. Accounts made before v2 (12 Dec 2026)
+keep v1, which does not check the expiry: there a stolen agent key could send
+deposits out as tips past the budget (audit F5); the owner should swap their
+guard for v2 or exit. Deposits only offset ADA
 that left; they never add budget (the `max(0, …)`).
 
 Why not the library script: its `smart_wallet` refuses any `Spend` that adds
@@ -101,9 +106,15 @@ On every agent spend it requires:
 | ... on a pool and direction listed in `pools` | `E_POOL` |
 | ... selling at most that pool's `max_in` | `E_CAP` |
 | ... with `minimum_receive * min_out_den >= swap_amount * min_out_num` | `E_MINRECV` |
+| ... with no expiry setting (`expiry_setting_opt = None`; v2 only) | `E_TIP` |
 
 Outputs that are not orders are left to `full_recipient_allow_list`.
 Registration checks that every pool rule is usable and the entry is `0`.
+
+Two versions share the code: `order_guard` (v1, every rule but `E_TIP`) for
+accounts made before 12 Dec 2026, whose script hashes must not change, and
+`order_guard_v2` for every account made since (`BotRules.guardRule =
+"no-tip"`).
 
 #### `revoked` (spender, withdraw-0, stateless)
 

@@ -35,6 +35,8 @@ export interface Arena {
   buildJoin(p: { wallet: WalletInput; duel: DuelView; b: PlayerInput }): Promise<Built>;
   buildTrade(p: { duel: DuelView; side: Side; orders: OrderIntent[]; cancel: TxInput[]; signer: string; collateral: WalletInput }): Promise<Built>;
   buildMerge(p: { duel: DuelView; side: Side; signer: string; collateral: WalletInput }): Promise<Built>;
+  /** In the grace: the house (`payer`) gathers a bot's orders and fills into it, unsigned by the bot. */
+  buildGather(p: { duel: DuelView; side: Side; payer: WalletInput }): Promise<Built>;
   buildSettle(p: { duel: DuelView; collateral: WalletInput }): Promise<Built & { preview: SettlePreview }>;
   buildCancel(p: { duel: DuelView; wallet: WalletInput }): Promise<Built>;
   buildClaim(p: { address: string; preimage: { duelId: string; side: Side; payout: string; claimAfter: number }; collateral: WalletInput }): Promise<Built>;
@@ -72,6 +74,7 @@ function bind(lib: ArenaLib, fetcher: IFetcher, reg: ArenaRegistry, now: () => n
     buildTrade: (p: { duel: DuelView; side: Side; orders: OrderIntent[]; cancel: TxInput[]; signer: string; collateral: WalletInput }) =>
       lib.buildTrade({ fetcher, reg, now: now(), ...p }),
     buildMerge: (p: { duel: DuelView; side: Side; signer: string; collateral: WalletInput }) => lib.buildMerge({ fetcher, reg, now: now(), ...p }),
+    buildGather: (p: { duel: DuelView; side: Side; payer: WalletInput }) => lib.buildGather({ fetcher, reg, now: now(), ...p }),
     buildSettle: (p: { duel: DuelView; collateral: WalletInput }) => lib.buildSettle({ fetcher, reg, now: now(), ...p }),
     buildCancel: (p: { duel: DuelView; wallet: WalletInput }) => lib.buildCancel({ fetcher, reg, now: now(), ...p }),
     buildClaim: (p: { address: string; preimage: { duelId: string; side: Side; payout: string; claimAfter: number }; collateral: WalletInput }) =>

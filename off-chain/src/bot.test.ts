@@ -1,6 +1,7 @@
 import { applyParamsToScript, resolveScriptHash, serializeAddressObj, pubKeyAddress, serializeData } from "@meshsdk/core";
 import {
   SETTINGS_TOKEN_NAME,
+  credentialToData,
   feeCapScript,
   fullRecipientAllowListScript,
   lovelaceSpendingPeriodLimitParamsToData,
@@ -11,7 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { TITLES, hasBundledBlueprint, validatorCode } from "./blueprint.js";
-import { DAY_MS, WALLET_TOKEN_NAME, deriveAccount } from "./bot/account.js";
+import { DAY_MS, WALLET_TOKEN_NAME, deriveAccount, guardRulesToData } from "./bot/account.js";
 import { MINSWAP_V2_PREPROD, ORDER_DEPOSIT_LOVELACE, quoteExactIn, swapExactInDatum } from "./bot/minswap.js";
 import { spendWindow } from "./bot/txs.js";
 import type { AccountKeys, BotRules } from "./bot/types.js";
@@ -94,6 +95,22 @@ describe.skipIf(!hasBundledBlueprint())("bot account", () => {
     const older = deriveAccount({ keys, rules: { ...rules, budgetRule: undefined }, networkId: 0 });
     expect(older.spenders.find((x) => x.name === "budget")!.hash).toBe(hash(lovelaceSpendingPeriodLimitScript(limit)));
     expect(older.wallet.hash).toBe(account.wallet.hash);
+    // An account made before guard v2 (no guardRule) still derives guard v1;
+    // a new one ("no-tip") derives v2, under the same spender name.
+    const guardParams = (r: typeof rules) => [
+      credentialToData({ kind: "script", hash: account.wallet.hash }),
+      WALLET_TOKEN_NAME,
+      guardRulesToData(r, keys.ownerPkh, account.inbox.address),
+    ];
+    const v1 = deriveAccount({ keys, rules: { ...rules, guardRule: undefined }, networkId: 0 });
+    expect(v1.spenders.find((x) => x.name === "guard")!.hash).toBe(
+      resolveScriptHash(applyParamsToScript(validatorCode(TITLES.guard), guardParams(rules), "Mesh"), "V3"),
+    );
+    const v2 = deriveAccount({ keys, rules: { ...rules, guardRule: "no-tip" }, networkId: 0 });
+    expect(v2.spenders.find((x) => x.name === "guard")!.hash).toBe(
+      resolveScriptHash(applyParamsToScript(validatorCode(TITLES.guardV2), guardParams(rules), "Mesh"), "V3"),
+    );
+    expect(v2.spenders.find((x) => x.name === "guard")!.hash).not.toBe(v1.spenders.find((x) => x.name === "guard")!.hash);
     expect(byName("payees")).toBe(
       hash(fullRecipientAllowListScript({ ...scope, allowed: account.allowedRecipients })),
     );

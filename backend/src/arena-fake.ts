@@ -102,7 +102,7 @@ interface FakeDuel {
 }
 
 interface FakeTx {
-  kind: "open" | "join" | "trade" | "merge" | "settle" | "cancel" | "claim";
+  kind: "open" | "join" | "trade" | "merge" | "gather" | "settle" | "cancel" | "claim";
   nonce: string;
   body: any;
   signers: string[];
@@ -429,6 +429,16 @@ export class FakeArena {
         this.spend(bot.ref);
         return;
       }
+      case "gather": {
+        // Anyone, in the grace only: no signature, no action, the gatherer pays the fee.
+        const d = this.duelOf(b.duelId);
+        const bot = this.botOf(d, b.side);
+        if (d.status === "settled" || d.status === "cancelled") throw new ArenaError("E_STATUS", "the duel is over");
+        if (d.bell === undefined || now < d.bell || now >= d.bell + d.terms.graceMs) throw new ArenaError("E_SIG", "a gather is open only in the grace");
+        if (bot.fills.length === 0 && bot.orders.length === 0) throw new ArenaError("E_SIG", "nothing to gather");
+        this.spend(bot.ref);
+        return;
+      }
       case "settle": {
         const d = this.duelOf(b.duelId);
         if (d.status !== "live" || d.bell === undefined) throw new ArenaError("E_STATUS", "not a running duel");
@@ -536,6 +546,22 @@ export class FakeArena {
         bot.ref = this.ref();
         return;
       }
+      case "gather": {
+        const d = this.duelOf(b.duelId);
+        const bot = this.botOf(d, b.side);
+        for (const f of bot.fills) {
+          bot.lovelace += f.lovelace;
+          bot.tokens += f.tokens;
+        }
+        bot.fills = [];
+        for (const o of bot.orders) {
+          bot.lovelace += o.lovelace;
+          bot.tokens += o.tokens;
+        }
+        bot.orders = [];
+        bot.ref = this.ref();
+        return;
+      }
       case "settle": {
         const d = this.duelOf(b.duelId);
         const view = this.view(d);
@@ -636,13 +662,13 @@ export class FakeArena {
       async buildOpen({ wallet, terms, a }) {
         self.advance();
         const duelId = randomBytes(28).toString("hex");
-        const claimAfter = a.claimAfter ?? terms.joinBy + terms.lengthMs;
+        const claimAfter = a.claimAfter ?? terms.joinBy + terms.lengthMs + terms.graceMs;
         return { ...self.built("open", { duelId, terms, a: { ...a, claimAfter } }, [a.key, pkhOf(wallet.changeAddress)]), duelId };
       },
       async buildJoin({ wallet, duel, b, now }) {
         self.advance();
         if (now > duel.terms.joinBy) throw new ArenaError("E_JOINBY", "too late to join");
-        const claimAfter = b.claimAfter ?? duel.terms.joinBy + duel.terms.lengthMs;
+        const claimAfter = b.claimAfter ?? duel.terms.joinBy + duel.terms.lengthMs + duel.terms.graceMs;
         return self.built("join", { duelId: duel.id, b: { ...b, claimAfter } }, [b.key, pkhOf(wallet.changeAddress)]);
       },
       async buildTrade({ duel, side, orders, cancel, signer, collateral, now }) {
@@ -654,6 +680,13 @@ export class FakeArena {
       async buildMerge({ duel, side, signer, collateral }) {
         self.advance();
         return self.built("merge", { duelId: duel.id, side, signer }, [signer, pkhOf(collateral.changeAddress)]);
+      },
+      async buildGather({ duel, side, payer, now }) {
+        self.advance();
+        if (duel.bell === undefined || now < duel.bell || now >= duel.bell + duel.terms.graceMs) {
+          throw new ArenaError("E_SIG", "a gather is open only in the grace");
+        }
+        return self.built("gather", { duelId: duel.id, side }, [pkhOf(payer.changeAddress)]);
       },
       async buildSettle({ duel, collateral, now }) {
         self.advance();

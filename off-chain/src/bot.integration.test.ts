@@ -125,6 +125,7 @@ async function confirmed(provider: YaciProvider, txHash: string) {
       maxBatcherFee: 2n * ADA,
       expiresAt: Date.now() + 86_400_000,
       budgetRule: "no-deposit",
+      guardRule: "no-tip",
     };
     const account = deriveAccount({
       keys: {

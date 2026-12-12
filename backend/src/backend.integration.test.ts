@@ -89,6 +89,7 @@ async function utxosAt(provider: YaciProvider, address: string, atLeast: number)
       maxBatcherFee: 2n * ADA,
       expiresAt: Date.now() + 86_400_000,
       budgetRule: "no-deposit",
+      guardRule: "no-tip",
     };
 
     // The owner sets up the account: four chained transactions.

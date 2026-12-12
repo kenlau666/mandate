@@ -46,6 +46,8 @@ export interface ArenaLib {
     now: number;
   }): Promise<Built>;
   buildMerge(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; signer: string; collateral: WalletInput; now: number }): Promise<Built>;
+  /** In the grace: anyone cancels a bot's orders and merges its fills; `payer` pays the fee. */
+  buildGather(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; payer: WalletInput; now: number }): Promise<Built>;
   buildSettle(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; collateral: WalletInput; now: number }): Promise<Built & { preview: SettlePreview }>;
   buildCancel(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; wallet: WalletInput; now: number }): Promise<Built>;
   buildClaim(p: {

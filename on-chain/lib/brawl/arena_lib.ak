@@ -14,7 +14,8 @@
 //// | E_SEED    | the tokens are not named after a seed spent here             |
 //// | E_STATE   | the duel UTxO, its datum or the minted tokens are wrong      |
 //// | E_STAKE   | a bot is not created with exactly the stake at its address   |
-//// | E_SIGNER  | a required key did not sign                                  |
+//// | E_SIGNER  | a required key did not sign (a trade outside the grace's    |
+////           | open gather)                                                 |
 //// | E_LATE    | joining after `join_by`, orders after the bell, or a merge   |
 ////           | after bell + grace                                           |
 //// | E_JOINED  | joining or cancelling a duel that already has two bots       |
@@ -24,6 +25,7 @@
 //// | E_LEAK    | value leaves a bot other than through its own orders and fee |
 //// | E_FEE     | the network fee is above the cap                             |
 //// | E_ORDER   | an order does not pay this bot back, or breaks the caps      |
+////           | (batcher fee, expiry at the bell, expiry tip)                |
 //// | E_ACTIONS | the bot's action count is wrong or over the cap              |
 //// | E_MIXED   | the transaction touches another duel, bot or order           |
 //// | E_RULE    | a rule the duel lists did not run                            |
@@ -58,6 +60,7 @@ pub type Player {
   /// Where winnings, refunds and leftovers go.
   payout: Address,
   /// POSIX ms after which anyone may claim leftovers at the bot's address.
+  /// At least `join_by + length + grace`: no claim before the settle opens.
   claim_after: Int,
 }
 
@@ -112,6 +115,8 @@ pub type ArenaSpend {
   Settle
   Cancel
   /// Place or cancel orders and gather fills; with no orders, a merge.
+  /// Signed by the bot's agent or player, or, in the grace, by nobody: an
+  /// open gather of the bot's fills and orders into its UTxO.
   Trade
   /// Leftovers at a bot address to its payout, after `claim_after`.
   Claim { duel_id: ByteArray, side: Int, payout: Address, claim_after: Int }
@@ -129,6 +134,11 @@ pub const bps: Int = 10_000
 
 /// The most network fee a claim may take from the leftovers.
 pub const claim_max_fee: Lovelace = 1_000_000
+
+/// The most an order may offer whoever cancels it once expired (Minswap's
+/// `max_tip`, paid out of the order's ADA). Unbounded, the tip could carry a
+/// bot's ADA out of the duel.
+pub const max_expiry_tip: Lovelace = 500_000
 
 /// Minswap V2 on preprod.
 pub const minswap_order_hash: ScriptHash =

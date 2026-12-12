@@ -3,7 +3,7 @@ use aiken/interval
 use cardano/address.{Address, Script, from_verification_key}
 use cardano/assets
 use cardano/transaction.{InlineDatum, NoDatum, Output, Transaction}
-use brawl/guard.{GuardRules, PoolRule, spend_allowed}
+use brawl/guard.{GuardRules, PoolRule, spend_allowed, spend_allowed_v2}
 use brawl/minswap.{
   EODDatumHash, EODNoDatum, LpAsset, OAMSignature, OrderDatum, SAOAll,
   SAOSpecificAmount, SwapExactIn,
@@ -290,4 +290,46 @@ test one_bad_order_among_good_ones_fails() fail {
     tx_with([order_output(good_order()), order_output(bad)], expires_at),
     rules(),
   )
+}
+
+// Version 2 (audit 12 Dec 2026, F5) -------------------------------------------
+
+/// An order that expires, offering `tip` of its ADA to whoever cancels it then.
+fn tipped_order(tip: Int) -> OrderDatum {
+  let expiry: Option<(Int, Int)> = Some((1_700_000_000_000, tip))
+  OrderDatum { ..good_order(), expiry_setting_opt: expiry }
+}
+
+test v2_good_order_passes() {
+  spend_allowed_v2(order_tx(good_order()), rules())
+}
+
+test v2_payment_is_left_to_the_recipient_list() {
+  let pay = Output {
+    address: from_verification_key(owner),
+    value: assets.from_lovelace(5_000_000),
+    datum: NoDatum,
+    reference_script: None,
+  }
+  spend_allowed_v2(tx_with([pay], expires_at), rules())
+}
+
+test v2_e_tip_order_with_an_expiry() fail {
+  spend_allowed_v2(order_tx(tipped_order(53_300_000)), rules())
+}
+
+test v2_e_tip_even_with_no_tip() fail {
+  spend_allowed_v2(order_tx(tipped_order(0)), rules())
+}
+
+test v2_keeps_every_v1_rule() fail {
+  spend_allowed_v2(
+    order_tx(OrderDatum { ..good_order(), canceller: OAMSignature(attacker) }),
+    rules(),
+  )
+}
+
+test v1_still_allows_an_expiry_tip() {
+  // Why v2 exists: v1 (kept for older accounts) lets an expiring order through.
+  spend_allowed(order_tx(tipped_order(53_300_000)), rules())
 }

@@ -159,6 +159,51 @@ describe("fake arena", () => {
     expect(preview.b + preview.fee).toBe(adaA + 25n * ADA);
   });
 
+  it("lets the house gather a bot in the grace, even with its actions used up", async () => {
+    let t = 1_800_000_000_000;
+    const fake = new FakeArena({ now: () => t, seed: 3, blockMs: 1000, fillMs: [3000, 3000], lengthMs: 5 * 60_000 });
+    const lib = fake.lib();
+    const f = undefined as never;
+    const reg = undefined as never;
+    const [a, b, house] = await Promise.all([player(), player(), player()]);
+    const terms = { ...lib.DEFAULT_TERMS(house.address), maxActions: 1 };
+    const open = await lib.buildOpen({ fetcher: f, reg, wallet: { utxos: [], changeAddress: a.address }, terms, a: { key: a.pkh, agent: "aa", payout: a.address } });
+    expect(open).toBeDefined();
+    await fake.submit(fakeSign(open.txHex, a.pkh));
+    t += 1000;
+    let duel = (await lib.getDuel(f, reg, open.duelId))!;
+    // The default claimAfter waits for the latest settle: join by, length, grace.
+    expect(duel.a.claimAfter).toBe(terms.joinBy + terms.lengthMs + terms.graceMs);
+    await fake.submit(fakeSign((await lib.buildJoin({ fetcher: f, reg, wallet: { utxos: [], changeAddress: b.address }, duel, b: { key: b.pkh, agent: "bb", payout: b.address }, now: t })).txHex, b.pkh));
+    t += 1000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    // A's one action buys; the fill lands and A cannot merge it.
+    const buy: OrderIntent = { direction: "buy", amountIn: 10n * ADA, minReceive: 1n };
+    const trade = await lib.buildTrade({ fetcher: f, reg, duel, side: "a", orders: [buy], cancel: [], signer: "aa", collateral: { utxos: [], changeAddress: house.address }, now: t });
+    await fake.submit(fakeSign(fakeSign(trade.txHex, "aa"), house.pkh));
+    t += 1000;
+    await lib.getDuel(f, reg, open.duelId);
+    t += 3000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.bots.a?.fills).toHaveLength(1);
+    expect(duel.bots.a?.actions).toBe(1);
+    const merge = await lib.buildMerge({ fetcher: f, reg, duel, side: "a", signer: "aa", collateral: { utxos: [], changeAddress: house.address }, now: t });
+    await expect(fake.submit(fakeSign(fakeSign(merge.txHex, "aa"), house.pkh))).rejects.toThrow(/E_ACTIONS/);
+    // Before the bell nobody but the bot may gather.
+    await expect(lib.buildGather({ fetcher: f, reg, duel, side: "a", payer: { utxos: [], changeAddress: house.address }, now: t })).rejects.toThrow(/grace/);
+    // In the grace the house gathers it, signed by the house alone, no action used.
+    t = duel.bell! + 1000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    const gather = await lib.buildGather({ fetcher: f, reg, duel, side: "a", payer: { utxos: [], changeAddress: house.address }, now: t });
+    expect(gather.signers).toEqual([house.pkh]);
+    await fake.submit(fakeSign(gather.txHex, house.pkh));
+    t += 1000;
+    duel = (await lib.getDuel(f, reg, open.duelId))!;
+    expect(duel.bots.a?.fills).toHaveLength(0);
+    expect(duel.bots.a?.actions).toBe(1);
+    expect(BigInt(duel.bots.a!.tokens[0].quantity)).toBeGreaterThan(0n);
+  });
+
   it("calls a tie within 0.5% of the stake", () => {
     const fake = new FakeArena({ seed: 2 });
     const terms = fake.lib().DEFAULT_TERMS("x");

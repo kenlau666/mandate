@@ -182,11 +182,16 @@ export function deriveAccount(input: {
       0,
     ),
     spender(
-      apply("guard", [
-        credentialToData(walletCredential),
-        WALLET_TOKEN_NAME,
-        guardRulesToData(rules, keys.ownerPkh, inboxAddress),
-      ]),
+      {
+        // v2 for accounts made from 12 Dec 2026 (refuses expiring orders);
+        // older accounts keep v1 so their hashes still derive the same.
+        ...apply(rules.guardRule === "no-tip" ? "guardV2" : "guard", [
+          credentialToData(walletCredential),
+          WALLET_TOKEN_NAME,
+          guardRulesToData(rules, keys.ownerPkh, inboxAddress),
+        ]),
+        name: "guard",
+      },
       networkId,
       0,
     ),

@@ -12,6 +12,8 @@
 //// | E_CAP       | the order sells more than the per-order cap                |
 //// | E_MINRECV   | the order accepts a price below the bot's price floor      |
 //// | E_FEE       | the order lets the batcher take more than the fee cap      |
+//// | E_TIP       | (v2) the order has an expiry setting, so once expired     |
+////             | anyone could cancel it and keep its `max_tip` of ADA       |
 
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
@@ -84,6 +86,32 @@ pub fn spend_allowed(self: Transaction, rules: GuardRules) -> Bool {
         )
       |> list.all(fn(o) { order_allowed(o, rules) }),
   }
+}
+
+/// Version 2 of the guard (audit 12 Dec 2026, F5): everything `spend_allowed`
+/// checks, and no order may carry an expiry setting. Minswap lets anyone
+/// cancel an expired order and keep up to its `max_tip` of ADA, which nothing
+/// bounds; the daily budget does not charge an order's deposit, so tips could
+/// carry the account's ADA out past the budget. Accounts made before v2 keep
+/// `spend_allowed` (their script hash must not change).
+pub fn spend_allowed_v2(self: Transaction, rules: GuardRules) -> Bool {
+  and {
+    spend_allowed(self, rules),
+    self.outputs
+      |> list.filter(
+          fn(o) { o.address.payment_credential == Script(rules.order_script) },
+        )
+      |> list.all(fn(o) { rule(never_expires(o), @"E_TIP") }),
+  }
+}
+
+/// The order's expiry setting is `None` (`spend_allowed` has decoded it).
+fn never_expires(order: Output) -> Bool {
+  expect InlineDatum(raw) = order.datum
+  expect datum: OrderDatum = raw
+  let none: Option<Int> = None
+  let none_data: Data = none
+  datum.expiry_setting_opt == none_data
 }
 
 fn ends_before(self: Transaction, expires_at: Int) -> Bool {

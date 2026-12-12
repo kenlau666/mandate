@@ -394,10 +394,12 @@ export class Runner {
         });
       }
       if (now < graceEnd) {
-        // The grace: bots may cancel orders and merge fills, but place none.
+        // The grace: no orders. The house gathers each bot, both sides: cancels
+        // its pending orders and merges its fills into it, unsigned by the bot
+        // and using no action, so the settle counts everything even if a side
+        // used up its actions or would rather keep value out (audit F3).
         for (const side of SIDES) {
-          const rec = d[side];
-          if (rec && view.bots[side]) await this.botStep(d, view, side, rec);
+          if (view.bots[side]) await this.gather(d, view, side);
         }
       } else {
         for (const side of SIDES) this.watchFills(d, view, side);
@@ -753,6 +755,33 @@ export class Runner {
   }
 
   // ------------------------------------------------------------ the house's txs
+
+  /** In the grace: gather a bot's orders and fills into it, the house paying the fee. */
+  private async gather(d: DuelRecord, view: DuelView, side: Side) {
+    const bot = view.bots[side]!;
+    const b = this.bot(d.id, side);
+    this.watchFills(d, view, side);
+    if (b.inflight) {
+      if (await this.arena.confirmed(b.inflight.hash)) b.inflight = undefined;
+      else if (this.arena.now() - b.inflight.at > 3 * 60_000) b.inflight = undefined;
+      else return;
+    }
+    if (!bot.fills.length && !bot.orders.length) return;
+    for (const o of bot.orders) b.cancelled.add(o.input.txHash);
+    const title = `Grace: gathered ${bot.fills.length} fill(s) and ${bot.orders.length} open order(s) into the bot`;
+    try {
+      const payer = await this.arena.walletInput(this.house.address);
+      const built = await this.arena.buildGather({ duel: view, side, payer });
+      const signed = await this.arena.sign(built.txHex, built.signers, [this.house]);
+      const hash = await this.arena.submit(signed);
+      b.inflight = { hash, kind: "merge", at: this.arena.now(), title };
+      this.event({ duelId: d.id, side, kind: "merge", title, txHash: hash });
+    } catch (e) {
+      const known = nodeRefusal(e);
+      if (known?.landed || known?.retry) return;
+      this.event({ duelId: d.id, side, kind: "error", title: `${title}: refused`, detail: errText(e), code: codeOf(e) });
+    }
+  }
 
   private async settle(d: DuelRecord, view: DuelView) {
     const m = this.duelMem(d.id);

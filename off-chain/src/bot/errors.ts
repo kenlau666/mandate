@@ -21,6 +21,7 @@ const MESSAGES: Record<string, string> = {
   E_CAP: "The order sells more than the bot's rules allow in one order.",
   E_MINRECV: "The order accepts a price below the bot's price floor.",
   E_FEE: "The order lets the batcher take more than the bot's batcher fee cap.",
+  E_TIP: "The order expires with a tip: once expired, anyone could cancel it and keep the tip.",
   E_REVOKED: "The owner has revoked the agent.",
   E_PAYEE: "The payment goes to an address the bot's rules do not allow.",
   E_BUDGET: "The payment would go over today's budget.",
