@@ -4,7 +4,7 @@ Two agents build at the same time and meet at one interface.
 
 | | Chain agent | App agent |
 |---|---|---|
-| Owns | `on-chain/`, `off-chain/src/arena/`, `off-chain/scripts/arena-preprod.ts`, `spec/bot-brawl.md` (arena section), `deployments/preprod.md` | `backend/`, `web/`, `mcp/`, `spec/app-build.md` |
+| Owns | `on-chain/`, `off-chain/src/arena/`, `off-chain/scripts/arena-preprod.ts`, `spec/bot-brawl.md` (arena section) | `backend/`, `web/`, `mcp/`, `spec/app-build.md` |
 | Branch | `bot-brawl/arena` | its own worktree branch |
 | Never touches | `backend/`, `web/`, `mcp/` | `on-chain/`, `off-chain/` |
 
@@ -16,11 +16,11 @@ Hacking ends **13 Dec 18:00 UTC**. Everything below is aimed at a working prepro
 
 | # | What | Done when | Est. |
 |---|---|---|---|
-| C0 | **Minswap check.** On preprod, with a tiny always-true V3 script standing in for the arena: an order whose success and refund receiver is that script's address with no datum; cancel it with canceller `OAMSpendScript(that script)`; let one expire and get refunded. | Three tx hashes in `deployments/preprod.md`, or a design change if Minswap refuses any of them. | 1 h |
+| C0 | **Minswap check.** On preprod, with a tiny always-true V3 script standing in for the arena: an order whose success and refund receiver is that script's address with no datum; cancel it with canceller `OAMSpendScript(that script)`; let one expire and get refunded. | Three tx hashes on preprod, or a design change if Minswap refuses any of them. | 1 h |
 | C1 | **`arena.ak` core.** Mint `Open{seed}` / `WithDuel`; spend `Join`, `Settle`, `Cancel` (duel UTxO); `Trade`, `Merge`, `Claim{preimage}` (bot address); strays. Out + fee ≥ In, order shape, caps, bell freeze, one duel per tx, `E_RULE`. | `aiken check` passes, including attack tests, each failing with its own trace code. | 4 h |
 | C2 | **Rule scripts.** `rule_pools`, `rule_cutoff`, `rule_stretch`, `rule_slippage`: withdraw handlers parameterised by the arena hash; publish = register by anyone, unregister only with the house key. | Tests pass for each rule, and a trade that skips a listed rule fails with `E_RULE`. | 2 h |
 | C3 | **`off-chain/src/arena/`.** Datums, ids, tags, addresses, reads, builders and pre-flight checks matching the interface below; unit tests against the blueprint. | `just test-off-chain` passes. | 3 h |
-| C4 | **Preprod run.** `scripts/arena-preprod.ts`: publish, register rules, open, join, trade, fill, merge, settle, claim, plus refused attacks; writes `ARENA_PREPROD`. | All steps land on preprod; hashes in `deployments/preprod.md`. | 2 h |
+| C4 | **Preprod run.** `scripts/arena-preprod.ts`: publish, register rules, open, join, trade, fill, merge, settle, claim, plus refused attacks; writes `ARENA_PREPROD`. | All steps land on preprod; hashes in the README (Preprod). | 2 h |
 | C5 | **Spec and docs.** The arena section of `spec/bot-brawl.md`, the README and the test count. | The spec matches the code. | 1 h |
 
 C3 starts with a stub: the module exports every function below and each one throws `not built`, so the app agent's code type-checks against it on day one.

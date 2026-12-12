@@ -72,7 +72,7 @@ back whole. The payout may pay a fan more (the house's own change), never less.
 
 The 10-stake cap keeps a payout within a preprod tx's budget: a 10-stake
 payout on preprod used 5.77M memory, 2.33B steps and 6.6 KB
-([deployments/preprod.md](../deployments/preprod.md#fans-prediction-pool-12-dec-2026)).
+([README: On-chain proof](../README.md#on-chain-proof)).
 
 ## What the backend adds (off-chain, not enforced by the script)
 

@@ -7,7 +7,7 @@ import { loadEnv } from "./node.js";
 
 /**
  * `npm start -- describe <definition.json>`: every script hash, address and
- * policy ID of one account, as a Markdown table (for deployments/).
+ * policy ID of one account, as a Markdown table.
  */
 function describe(file: string): void {
   const def = JSON.parse(readFileSync(file, "utf8")) as AccountDefinition;

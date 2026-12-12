@@ -80,7 +80,7 @@ export function duelScript(networkId: 0 | 1, ref?: UTxO): DuelScript {
 }
 
 /**
- * Where the duel script is published on preprod (see deployments/preprod.md):
+ * Where the duel script is published on preprod (the legacy duel script):
  * an owner-only `refs` output of the deployer, and the registered credential.
  */
 export const DUEL_SCRIPT_PREPROD: { hash: string; ref: TxInput } | undefined = {

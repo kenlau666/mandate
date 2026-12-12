@@ -168,7 +168,7 @@ BRAWL_URL=<backend> BRAWL_TOKEN=<token> just -f mcp/Justfile e2e           # rea
 BRAWL_URL=<backend> BRAWL_TOKEN=<token> just -f mcp/Justfile e2e --spend   # plus a real swap, payment and collect
 ```
 
-A run on preprod is recorded in [deployments/preprod.md](deployments/preprod.md#mcp-end-to-end-12-dec-2026).
+A run on preprod is in [On-chain proof](#on-chain-proof).
 
 ## Repository
 
@@ -193,6 +193,28 @@ A run on preprod is recorded in [deployments/preprod.md](deployments/preprod.md#
 
 ## Preprod
 
+### On-chain proof
+
+Every step below is a transaction on Cardano preprod; open any of them on Cardanoscan.
+
+| What happened | Tx |
+|---|---|
+| **A full duel through the live app, with fans** (15 min, 10 tADA each) | |
+| A opens the duel; B joins it, and the bell is 15 minutes away | [`fb9800e2…`](https://preprod.cardanoscan.io/transaction/fb9800e21578ed04c3834a5ffe40db876b903d71f869c4e0ce657119de53c675), [`944f6c70…`](https://preprod.cardanoscan.io/transaction/944f6c706da4e38f3390810b846d3ab8ed867549808480e37ed0dc736e7a4326) |
+| A's agent buys MIN with 2.8 ADA (A's player said "Buy MIN with 4 ADA now"); it fills with 235 MIN | [`0f71c668…`](https://preprod.cardanoscan.io/transaction/0f71c6682e5976cc85b87bec0d9f6e00530005303ea6a3e95cdbb671804467b7) |
+| a fan backs A with 5 tADA; another backs B with 3 tADA | [`903717d0…`](https://preprod.cardanoscan.io/transaction/903717d0582b7f16423d335976e411b138197e14ed230ef1e199a608b97360dd), [`b032ca80…`](https://preprod.cardanoscan.io/transaction/b032ca808ef8fa01723ecc4e80837c2c9c457f39e63c0a132df8d7e08d0b8bb6) |
+| the settle: the script scores A 6.67 (ADA plus MIN at the pool's price), B 10.00; B takes both bots | [`d764c3d2…`](https://preprod.cardanoscan.io/transaction/d764c3d262a60d30bed1eb26f26425681464d86a513e31b37df65029acbb665e) |
+| the fans' payout: one tx spends the book and both stakes and pays B's fan the whole 8 tADA | [`6ece03c5…`](https://preprod.cardanoscan.io/transaction/6ece03c509c71f310b425070086105a81c5cfd3fd9d332dda83f6e6e7c9a1a08) |
+| **The arena's rules hold** | |
+| B's agent tries to trade A's bot: the arena refuses it (`E_SIGNER`), so it never reaches the chain; the duel then settles by score | [`88cbd96d…`](https://preprod.cardanoscan.io/transaction/88cbd96dfe77fbbba93826eaeb9a4b91c04f65dd8ca18c147b086fe0ed2bba52) |
+| a bot merges a refund in the 2-minute grace after the bell, then the settle pays the winner both bots, MIN included | [`9270e2c2…`](https://preprod.cardanoscan.io/transaction/9270e2c2b96cd256a469f42fd166d66e1cc87e38902cce76c5d137083a24fa0a), [`745e3dac…`](https://preprod.cardanoscan.io/transaction/745e3dacec4cfa3a95522dfb0db2852494511b1bd9273ab02b497cebed62f0ae) |
+| **A full prediction book** | |
+| one payout spends the book and all 10 stakes (the most a book takes): 5.77M memory, 2.33B steps, 6.6 KB | [`e0caf715…`](https://preprod.cardanoscan.io/transaction/e0caf71519241a0e15cb7553777c52bd360f6a4292098e1e16a721e1f61afce0) |
+| **A smart-wallet bot, and Claude Code driving one over MCP** | |
+| create the bot with 100 tADA; its agent places a Minswap order within its rules | [`addb44fe…`](https://preprod.cardanoscan.io/transaction/addb44fed42bc9c72f2b230b1397390d1b245c051d4d909aa9487b25f56bb3e2), [`af3b166e…`](https://preprod.cardanoscan.io/transaction/af3b166e018ffd7c9ad09578e63b8793d7aa98453f5aebabbbd86c5ab0ca5ef3) |
+| seven attacks signed with the agent's real key, all refused by the scripts: `E_PAYEE`, `E_BUDGET`, `E_MINRECV`, `E_RECEIVER`, `E_CANCEL`, `E_CAP`, `E_POOL` | not submitted |
+| through the MCP server: a swap and a payment to an allowed payee land; a payment outside the payees (`E_PAYEE`) and a swap over the budget (`E_BUDGET`) are refused | [`93a901fe…`](https://preprod.cardanoscan.io/transaction/93a901fee68f950737ba297917d718886025a3a0f3191e10d3f587c6b83d4881), [`52a126b2…`](https://preprod.cardanoscan.io/transaction/52a126b29440c65009ced6b29c112bd85e56fdfe1e16fbf9723e326569e3ed7f) |
+
 ### Arena
 
 Arena v3, deployed on 12 Dec 2026 with `off-chain/scripts/arena-preprod.ts deploy`; the off-chain library names it `arena.ARENA_PREPROD`. It carries the fixes from the internal audit ([spec/audit-2026-12-12.md](spec/audit-2026-12-12.md)), and its house (which owns the reference scripts and alone may unregister the rules) is a private key. All five scripts are Plutus V3 and published as reference scripts. Earlier versions are retired: they take no new duels.
@@ -206,7 +228,7 @@ Arena v3, deployed on 12 Dec 2026 with `off-chain/scripts/arena-preprod.ts deplo
 | `rule_stretch` | withdraw-0: sell-only final stretch | `b96b95dda5af362bfd73b791536c4341b7ce6c7f6e809450ff312424` | `stake_test17zukh9wa5khnv2lawwmez5mvgdqm0nnv0ahgp9zslucjgfqdkdrha` |
 | `rule_slippage` | withdraw-0: minimum receive vs the pool's quote | `5c338a35ae87b4e6bc48bd4ede484c3b02eeac41a24f84e9db58c653` | `stake_test17pwr8z3446rmfe4ufz75ahjgfsas9m4vgx3ylp8fmdvvv5c6gy86f` |
 
-Each bot sits at its own address: payment credential the `arena` script, stake credential a per-bot tag (blake2b-224 of the duel id, side, payout and claim time). Reference scripts: `arena` at `824652cbd69751ddbf52482670b8d586e2bfe3abe08dbadc92ac3287e9a28f81#0`, the four rules at `9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa#0`–`#3`. Settled duels, with their transactions, are in [deployments/preprod.md](deployments/preprod.md#arena-v3-12-dec-2026).
+Each bot sits at its own address: payment credential the `arena` script, stake credential a per-bot tag (blake2b-224 of the duel id, side, payout and claim time). Reference scripts: `arena` at `824652cbd69751ddbf52482670b8d586e2bfe3abe08dbadc92ac3287e9a28f81#0`, the four rules at `9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa#0`–`#3`. Settled duels are in [On-chain proof](#on-chain-proof).
 
 ### Fans' prediction pool
 
@@ -214,11 +236,11 @@ Each bot sits at its own address: payment credential the `arena` script, stake c
 |---|---|---|---|
 | `prediction_pool` (house = the live backend's key) | mint + spend: each duel's book and its stakes, until the payout or the fans' refunds | `ac32130dbb4bbeef4c6ee56c7a17f57ea5eb9cc3ce14b8c9d8bb9cef` | `addr_test1wzkryycdhd9mam6vdmjkc7sh74l2t6uuc08pfwxfmzaeemcd7mmtf` |
 
-The script is parameterised by the house key, so each backend has its own pool; the same script is the policy of the book and stake tokens, and needs no reference script or registration (each tx carries it). A run from `off-chain/scripts/predictions-preprod.ts` (a book with the full 10 stakes on both sides, paid out in one tx) is in [deployments/preprod.md](deployments/preprod.md#fans-prediction-pool-12-dec-2026).
+The script is parameterised by the house key, so each backend has its own pool; the same script is the policy of the book and stake tokens, and needs no reference script or registration (each tx carries it). `off-chain/scripts/predictions-preprod.ts` runs a book with the full 10 stakes and pays it out in one tx ([On-chain proof](#on-chain-proof)).
 
 ### Smart-wallet bots
 
-Each smart-wallet bot deploys its own instances of its validators, parameterised by one-shot seeds, so their addresses and policy IDs are per bot. The demo bot's eleven script hashes, policy IDs and addresses are in [deployments/preprod.md](deployments/preprod.md#demo-account).
+Each smart-wallet bot deploys its own instances of its validators, parameterised by one-shot seeds, so their addresses and policy IDs are per bot. `cd off-chain && npm start -- describe <definition.json>` prints one bot's script hashes, policy IDs and addresses.
 
 ### Minswap V2 (third party, what the bots trade on)
 

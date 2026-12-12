@@ -9,7 +9,7 @@
  *   npx tsx scripts/duel-preprod.ts status
  *
  * Players are accounts of the public preprod test phrase "summer" ×24 (the same
- * owner as deployments/preprod.md): A = account 0, B = 1, the fee address = 2,
+ * owner as the demo smart-wallet bot): A = account 0, B = 1, the fee address = 2,
  * A's agent = 3, B's agent = 4. Anyone can spend these: test money only.
  * Reads DEMETER_API_KEY from the root .env.local. State goes to DUEL_STATE
  * (default .duel-preprod.json, gitignored) so phases can run apart. The duel
