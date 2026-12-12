@@ -200,8 +200,14 @@ export interface BotView {
   /** Marked UTxO plus fills at the address. */
   lovelace: bigint;
   tokens: Asset[];
-  /** Unmerged value at the address. */
+  /**
+   * Unmerged fills the arena will take into the bot: no datum, only ADA and
+   * the duel's tokens, and paid by one of this bot's own orders (audit A4,
+   * A6). At most `MAX_FILLS`.
+   */
   fills: UTxO[];
+  /** Anything else at the address (donations, junk, datums): left for the side's claim. */
+  others: UTxO[];
   /** This bot's pending Minswap orders. */
   orders: OrderView[];
 }
@@ -633,6 +639,123 @@ export async function getDuel(fetcher: IFetcher, reg: ArenaRegistry, id: string,
   return viewOf(fetcher, reg, v, u, id, orders, now);
 }
 
+/** At most this many fills go into one trade or gather. */
+export const MAX_FILLS = 8;
+
+/** An input of a transaction: where it came from, at which address, holding which units. */
+export interface TxIn {
+  txHash: string;
+  outputIndex: number;
+  address: string;
+  units: string[];
+}
+
+const txInputsCache = new Map<string, TxIn[]>();
+
+/**
+ * A transaction's inputs, from the provider: Blockfrost (and Demeter) give
+ * them with the tx info; Koios through `tx_utxos`. `undefined` when the
+ * provider cannot say.
+ */
+export async function txInputs(fetcher: IFetcher, hash: string): Promise<TxIn[] | undefined> {
+  const hit = txInputsCache.get(hash);
+  if (hit) return hit;
+  type Raw = {
+    input?: { txHash: string; outputIndex: number };
+    output?: { address: string; amount: { unit: string }[] };
+    tx_hash?: string;
+    output_index?: number;
+    tx_index?: number;
+    address?: string;
+    amount?: { unit: string }[];
+    payment_addr?: { bech32: string };
+    asset_list?: { policy_id: string; asset_name: string }[];
+  };
+  const norm = (r: Raw): TxIn => ({
+    txHash: r.input?.txHash ?? r.tx_hash ?? "",
+    outputIndex: r.input?.outputIndex ?? r.output_index ?? r.tx_index ?? 0,
+    address: r.output?.address ?? r.address ?? r.payment_addr?.bech32 ?? "",
+    units: [
+      ...(r.output?.amount ?? r.amount ?? []).map((a) => a.unit),
+      ...(r.asset_list ?? []).map((a) => a.policy_id + a.asset_name),
+    ],
+  });
+  let raw: Raw[] | undefined;
+  try {
+    const info = (await fetcher.fetchTxInfo(hash)) as unknown as { inputs?: Raw[] };
+    if (Array.isArray(info.inputs)) raw = info.inputs;
+  } catch {
+    /* fall through */
+  }
+  if (!raw) {
+    // Koios: its tx info carries no inputs.
+    const ax = (fetcher as unknown as { _axiosInstance?: { post(url: string, body: unknown): Promise<{ data: { inputs?: Raw[] }[] }> } })._axiosInstance;
+    if (ax) {
+      try {
+        const { data } = await ax.post("tx_utxos", { _tx_hashes: [hash] });
+        if (Array.isArray(data?.[0]?.inputs)) raw = data[0].inputs;
+      } catch {
+        /* unknown */
+      }
+    }
+  }
+  if (!raw) return undefined;
+  const ins = raw.map(norm);
+  txInputsCache.set(hash, ins);
+  return ins;
+}
+
+/**
+ * Split what sits beside a bot's marked UTxO into fills the arena will take
+ * into the bot and everything else. A fill has no datum, holds only ADA and
+ * `allowed` units, and came from a transaction that spent one of this bot's
+ * own orders: an order placed by a transaction that spent the bot's token.
+ * So a donation, even through an order of someone else's that pays this
+ * address, never counts in the settle (audit A4), and a UTxO with a datum
+ * never freezes the bot's builders (A6). A batch that pays this address
+ * more times than it spent this bot's orders gives only that many fills.
+ */
+export async function sortFills(
+  fetcher: IFetcher,
+  botUnit: string,
+  candidates: UTxO[],
+  allowed: string[],
+): Promise<{ fills: UTxO[]; others: UTxO[] }> {
+  const others: UTxO[] = [];
+  const byTx = new Map<string, UTxO[]>();
+  for (const u of candidates) {
+    const plain = !u.output.plutusData && !u.output.dataHash;
+    const known = u.output.amount.every((a) => a.unit === "lovelace" || allowed.includes(a.unit));
+    if (!plain || !known) others.push(u);
+    else byTx.set(u.input.txHash, [...(byTx.get(u.input.txHash) ?? []), u]);
+  }
+  const fills: UTxO[] = [];
+  for (const [hash, group] of byTx) {
+    const ins = await txInputs(fetcher, hash);
+    let ours = 0;
+    for (const i of ins ?? []) {
+      if (i.address !== MINSWAP_V2_PREPROD.orderAddress) continue;
+      const placed = await txInputs(fetcher, i.txHash);
+      if (placed?.some((x) => x.units.includes(botUnit))) ours++;
+    }
+    const sorted = [...group].sort((x, y) => x.input.outputIndex - y.input.outputIndex);
+    fills.push(...sorted.slice(0, ours));
+    others.push(...sorted.slice(ours));
+  }
+  return { fills: fills.slice(0, MAX_FILLS), others: [...others, ...fills.slice(MAX_FILLS)] };
+}
+
+const poolTokens = new Map<string, string>();
+/** The tokens a duel's pools trade, as units. */
+async function tokensOf(fetcher: IFetcher, pools: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const pool of pools) {
+    if (!poolTokens.has(pool)) poolTokens.set(pool, await poolToken(fetcher, pool));
+    out.push(poolTokens.get(pool)!);
+  }
+  return out;
+}
+
 async function viewOf(
   fetcher: IFetcher,
   reg: ArenaRegistry,
@@ -651,7 +774,8 @@ async function viewOf(
     const unit = v.arena.hash + PREFIX[side] + id;
     const marked = at.find((x) => x.output.amount.some((a) => a.unit === unit));
     if (!marked) continue;
-    const fills = at.filter((x) => x !== marked);
+    const allowed = await tokensOf(fetcher, d.terms.rules.pools).catch(() => [] as string[]);
+    const { fills, others } = await sortFills(fetcher, unit, at.filter((x) => x !== marked), allowed);
     const bag = bagOf([marked, ...fills]);
     bag.delete(unit);
     const actions = marked.output.plutusData ? Number(int(deserializeDatum<Json>(marked.output.plutusData).fields[0])) : 0;
@@ -663,6 +787,7 @@ async function viewOf(
       lovelace: lovelaceOf(bag),
       tokens: assetsOf(bag),
       fills,
+      others,
       orders: orderUtxos.flatMap((o) => {
         const r = readOrder(o);
         return r && r.receiver === address ? [r.view] : [];
@@ -775,7 +900,8 @@ export async function buildJoin(p: {
 
 /**
  * Place and cancel orders for one bot, and gather its fills; with no orders
- * and no cancels, a merge. Signed by `signer` (its agent or player) and the
+ * and no cancels, a merge. Signed by `signer` (its agent: the arena takes no
+ * other key) and the
  * collateral's key. The bot pays the network fee.
  */
 export async function buildTrade(p: {
@@ -785,7 +911,7 @@ export async function buildTrade(p: {
   side: Side;
   orders: OrderIntent[];
   cancel: TxInput[];
-  /** Agent or player key hash. */
+  /** The bot's agent key hash. */
   signer: string;
   collateral: WalletInput;
   now: number;
@@ -924,16 +1050,19 @@ export async function buildMerge(p: {
 
 /**
  * In the grace after the bell, gather a bot: cancel its pending orders and
- * merge its fills into its UTxO, so the settle counts them. Anyone may send it
- * (the house, or the other side): the bot signs nothing and uses no action,
- * and `payer` pays the network fee and lends the collateral. The arena
- * refuses it before the bell or after the grace.
+ * merge its fills into its UTxO, so the settle counts them. Signed by the
+ * other side's agent: the bot's own agent signs nothing and the bot uses no
+ * action, and `payer` pays the network fee and lends the collateral. The
+ * arena refuses it before the bell or after the grace, and from anyone
+ * other than an agent of the duel.
  */
 export async function buildGather(p: {
   fetcher: IFetcher;
   reg: ArenaRegistry;
   duel: DuelView;
   side: Side;
+  /** The other side's agent: the arena takes a gather signed by it (audit A4). */
+  signer: string;
   payer: WalletInput;
   now: number;
 }): Promise<Built> {
@@ -949,8 +1078,7 @@ export async function buildGather(p: {
   await loadMinswapRef(p.fetcher);
   const open = bot.orders.length ? await p.fetcher.fetchAddressUTxOs(MINSWAP_V2_PREPROD.orderAddress) : [];
   const cancelled = bot.orders.flatMap((o) => open.filter((u) => u.input.txHash === o.input.txHash && u.input.outputIndex === o.input.outputIndex));
-  // A UTxO with only a datum hash would need its datum in the tx: leave it.
-  const fills = bot.fills.filter((f) => f.output.plutusData || !f.output.dataHash);
+  const fills = bot.fills;
   if (!fills.length && !cancelled.length) throw new Error("Nothing to gather");
   const all = bagOf([bot.utxo, ...fills, ...cancelled]);
   const collateralUtxo = p.payer.collateral ?? p.payer.utxos[0];
@@ -967,6 +1095,7 @@ export async function buildGather(p: {
     referenceInput({ utxo: duel.utxo! }),
     // Everything home, the action count unchanged: the gatherer pays the fee.
     output({ label: "bot", address: bot.address, value: valueOf(all), datum: { type: "inline", data: botDatum(bot.actions) } }),
+    guard.pubKey({ keyHash: p.signer }),
     collateralPart({ utxo: collateralUtxo }),
     validity({ from, until }),
   ];
@@ -1102,8 +1231,10 @@ export async function buildClaim(p: {
     throw new Error("The preimage does not match this address");
   }
   if (p.now < claimAfter) throw new Error("Too early to claim");
+  // A UTxO with only a datum hash would need its datum in the tx: left out
+  // (audit A6). An inline datum is spent as such.
   const at = (await p.fetcher.fetchAddressUTxOs(p.address)).filter(
-    (u) => !u.output.amount.some((a) => a.unit.startsWith(v.arena.hash)),
+    (u) => !u.output.amount.some((a) => a.unit.startsWith(v.arena.hash)) && (u.output.plutusData || !u.output.dataHash),
   );
   if (!at.length) throw new Error("Nothing to claim");
   const all = bagOf(at);
@@ -1113,7 +1244,12 @@ export async function buildClaim(p: {
     add(out, "lovelace", -fee);
     return [
       ...at.map((u) =>
-        spend.plutus({ utxo: u, script: { reference: r.arena }, datum: "none", redeemer: { data: CLAIM(id, side, payout, claimAfter) } }),
+        spend.plutus({
+          utxo: u,
+          script: { reference: r.arena },
+          datum: u.output.plutusData ? "inline" : "none",
+          redeemer: { data: CLAIM(id, side, payout, claimAfter) },
+        }),
       ),
       output({ label: "to-payout", address: payout, value: valueOf(out) }),
       collateralPart({ utxo: collateralUtxo }),

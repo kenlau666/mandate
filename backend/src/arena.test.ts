@@ -162,7 +162,7 @@ describe("fake arena", () => {
     expect(preview.b + preview.fee).toBe(adaA + 25n * ADA);
   });
 
-  it("lets the house gather a bot in the grace, even with its actions used up", async () => {
+  it("lets the other agent gather a bot in the grace, even with its actions used up", async () => {
     let t = 1_800_000_000_000;
     const fake = new FakeArena({ now: () => t, seed: 3, blockMs: 1000, fillMs: [3000, 3000], lengthMs: 5 * 60_000 });
     const lib = fake.lib();
@@ -193,13 +193,16 @@ describe("fake arena", () => {
     const merge = await lib.buildMerge({ fetcher: f, reg, duel, side: "a", signer: "aa", collateral: { utxos: [], changeAddress: house.address }, now: t });
     await expect(fake.submit(fakeSign(fakeSign(merge.txHex, "aa"), house.pkh))).rejects.toThrow(/E_ACTIONS/);
     // Before the bell nobody but the bot may gather.
-    await expect(lib.buildGather({ fetcher: f, reg, duel, side: "a", payer: { utxos: [], changeAddress: house.address }, now: t })).rejects.toThrow(/grace/);
-    // In the grace the house gathers it, signed by the house alone, no action used.
+    await expect(lib.buildGather({ fetcher: f, reg, duel, side: "a", signer: "bb", payer: { utxos: [], changeAddress: house.address }, now: t })).rejects.toThrow(/grace/);
+    // In the grace B's agent gathers it, the house paying, no action used.
     t = duel.bell! + 1000;
     duel = (await lib.getDuel(f, reg, open.duelId))!;
-    const gather = await lib.buildGather({ fetcher: f, reg, duel, side: "a", payer: { utxos: [], changeAddress: house.address }, now: t });
-    expect(gather.signers).toEqual([house.pkh]);
-    await fake.submit(fakeSign(gather.txHex, house.pkh));
+    // Not the house alone, nor a player (audit A4).
+    const byHouse = await lib.buildGather({ fetcher: f, reg, duel, side: "a", signer: house.pkh, payer: { utxos: [], changeAddress: house.address }, now: t });
+    await expect(fake.submit(fakeSign(byHouse.txHex, house.pkh))).rejects.toThrow(/E_SIGNER/);
+    const gather = await lib.buildGather({ fetcher: f, reg, duel, side: "a", signer: "bb", payer: { utxos: [], changeAddress: house.address }, now: t });
+    expect(gather.signers).toEqual(["bb", house.pkh]);
+    await fake.submit(fakeSign(fakeSign(gather.txHex, "bb"), house.pkh));
     t += 1000;
     duel = (await lib.getDuel(f, reg, open.duelId))!;
     expect(duel.bots.a?.fills).toHaveLength(0);

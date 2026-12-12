@@ -760,10 +760,11 @@ export class Runner {
 
   // ------------------------------------------------------------ the house's txs
 
-  /** In the grace: gather a bot's orders and fills into it, the house paying the fee. */
+  /** In the grace: gather a bot's orders and fills into it, signed by the other side's agent, the house paying the fee. */
   private async gather(d: DuelRecord, view: DuelView, side: Side) {
     const bot = view.bots[side]!;
     const b = this.bot(d.id, side);
+    const other = d[side === "a" ? "b" : "a"];
     this.watchFills(d, view, side);
     if (b.inflight) {
       if (await this.arena.confirmed(b.inflight.hash)) b.inflight = undefined;
@@ -774,9 +775,11 @@ export class Runner {
     for (const o of bot.orders) b.cancelled.add(o.input.txHash);
     const title = `Grace: gathered ${bot.fills.length} fill(s) and ${bot.orders.length} open order(s) into the bot`;
     try {
+      const wallet = other ? await this.keyWallet(other.keyId) : undefined;
+      if (!other || !wallet) return;
       const payer = await this.arena.walletInput(this.house.address);
-      const built = await this.arena.buildGather({ duel: view, side, payer });
-      const signed = await this.arena.sign(built.txHex, built.signers, [this.house]);
+      const built = await this.arena.buildGather({ duel: view, side, signer: other.agentPkh, payer });
+      const signed = await this.arena.sign(built.txHex, built.signers, [{ pkh: other.agentPkh, wallet }, this.house]);
       const hash = await this.arena.submit(signed);
       b.inflight = { hash, kind: "merge", at: this.arena.now(), title };
       this.event({ duelId: d.id, side, kind: "merge", title, txHash: hash });

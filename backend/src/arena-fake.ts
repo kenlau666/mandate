@@ -292,6 +292,8 @@ export class FakeArena {
       lovelace: bot.lovelace + fillLovelace,
       tokens: tokens > 0n ? [{ unit: TOKEN, quantity: tokens.toString() }] : [],
       fills: bot.fills.map((f) => utxo(f.id, f.lovelace, f.tokens)),
+      // The fake's fills all come from the bot's own orders.
+      others: [],
       orders: bot.orders.map(
         (o): OrderView => ({
           input: { txHash: o.id.split("#")[0], outputIndex: 0 },
@@ -413,7 +415,7 @@ export class FakeArena {
         const bot = this.botOf(d, b.side);
         const side: Side = b.side;
         const player = d[side]!;
-        if (b.signer !== player.agent && b.signer !== player.key) throw new ArenaError("E_SIG", "not the bot's agent or player");
+        if (b.signer !== player.agent) throw new ArenaError("E_SIG", "not the bot's agent: the arena takes no other key");
         const codes = this.checkTrade(this.view(d), side, b.orders, now);
         if (b.orders.length === 0 && b.cancel.length === 0) codes.push("E_EMPTY");
         for (const c of b.cancel as TxInput[]) if (!bot.orders.some((o) => o.id.startsWith(c.txHash))) codes.push("E_CANCEL");
@@ -425,7 +427,7 @@ export class FakeArena {
         const d = this.duelOf(b.duelId);
         const bot = this.botOf(d, b.side);
         const player = d[b.side as Side]!;
-        if (b.signer !== player.agent && b.signer !== player.key) throw new ArenaError("E_SIG", "not the bot's agent or player");
+        if (b.signer !== player.agent) throw new ArenaError("E_SIG", "not the bot's agent: the arena takes no other key");
         if (d.status === "settled" || d.status === "cancelled") throw new ArenaError("E_STATUS", "the duel is over");
         if (d.bell !== undefined && now >= d.bell + d.terms.graceMs) throw new ArenaError("E_LATE", "the grace is over");
         if (bot.fills.length === 0) throw new ArenaError("E_EMPTY", "nothing to merge");
@@ -434,9 +436,11 @@ export class FakeArena {
         return;
       }
       case "gather": {
-        // Anyone, in the grace only: no signature, no action, the gatherer pays the fee.
+        // The other side's agent, in the grace only: no action, the gatherer pays the fee.
         const d = this.duelOf(b.duelId);
         const bot = this.botOf(d, b.side);
+        const other = d[b.side === "a" ? "b" : "a"];
+        if (!other || b.signer !== other.agent) throw new ArenaError("E_SIGNER", "a gather needs the other side's agent");
         if (d.status === "settled" || d.status === "cancelled") throw new ArenaError("E_STATUS", "the duel is over");
         if (d.bell === undefined || now < d.bell || now >= d.bell + d.terms.graceMs) throw new ArenaError("E_SIG", "a gather is open only in the grace");
         if (bot.fills.length === 0 && bot.orders.length === 0) throw new ArenaError("E_SIG", "nothing to gather");
@@ -685,13 +689,13 @@ export class FakeArena {
         self.advance();
         return self.built("merge", { duelId: duel.id, side, signer }, [signer, pkhOf(collateral.changeAddress)]);
       },
-      async buildGather({ duel, side, payer, now }) {
+      async buildGather({ duel, side, signer, payer, now }) {
         self.advance();
         if (!self.gather) throw new ArenaError("E_SIG", "this arena version takes no gather");
         if (duel.bell === undefined || now < duel.bell || now >= duel.bell + duel.terms.graceMs) {
           throw new ArenaError("E_SIG", "a gather is open only in the grace");
         }
-        return self.built("gather", { duelId: duel.id, side }, [pkhOf(payer.changeAddress)]);
+        return self.built("gather", { duelId: duel.id, side, signer }, [signer, pkhOf(payer.changeAddress)]);
       },
       async buildSettle({ duel, collateral, now }) {
         self.advance();

@@ -14,15 +14,18 @@
 //// | E_SEED    | the tokens are not named after a seed spent here             |
 //// | E_STATE   | the duel UTxO, its datum or the minted tokens are wrong      |
 //// | E_STAKE   | a bot is not created with exactly the stake at its address   |
-//// | E_SIGNER  | a required key did not sign (a trade outside the grace's    |
-////           | open gather)                                                 |
+//// | E_SIGNER  | a required key did not sign (a trade not by the bot's agent, |
+////           | or a gather by neither agent or outside the grace)           |
 //// | E_LATE    | joining after `join_by`, orders after the bell, or a merge   |
 ////           | after bell + grace                                           |
 //// | E_JOINED  | joining or cancelling a duel that already has two bots       |
 //// | E_NOJOIN  | settling a duel nobody joined                                |
 //// | E_EARLY   | settling before bell + grace, or claiming too early          |
 //// | E_PAYOUT  | a payout, refund or the fee is underpaid                     |
-//// | E_LEAK    | value leaves a bot other than through its own orders and fee |
+//// | E_LEAK    | the marked UTxO does not hold exactly what came in, less its |
+////           | orders and fee, or another output goes to the bot's address  |
+//// | E_ASSETS  | a bot holds more than ADA, its token and the pools' tokens, |
+//// |           | or a reference script                                        |
 //// | E_FEE     | the network fee is above the cap                             |
 //// | E_ORDER   | an order does not pay this bot back, or breaks the caps      |
 ////           | (batcher fee, expiry at the bell, expiry tip)                |
@@ -34,7 +37,8 @@
 //// | E_POOL    | (rule) the order uses a pool the duel does not allow         |
 //// | E_CUTOFF  | (rule) an order placed after the cutoff                      |
 //// | E_STRETCH | (rule) a buy in the sell-only stretch                        |
-//// | E_SLIP    | (rule) the minimum receive is too far below the pool quote   |
+//// | E_SLIP    | (rule) the minimum receive is too far below the pool quote,  |
+////           | or above it                                                  |
 
 use aiken/builtin
 use aiken/collection/dict

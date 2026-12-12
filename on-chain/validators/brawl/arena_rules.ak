@@ -175,7 +175,10 @@ validator rule_slippage(arena: ScriptHash, house: VerificationKeyHash) {
               } else {
                 quote(reserve_b, reserve_a, swap_amount, fee_b)
               }
-              minimum_receive * bps >= out * ( bps - slip )
+              // Within the slippage below the quote, and no more than the
+              // quote: an order that asks more could never fill, and would
+              // only park the bot's value outside the settle (audit A3).
+              minimum_receive * bps >= out * ( bps - slip ) && minimum_receive <= out
             },
           ),
           @"E_SLIP",

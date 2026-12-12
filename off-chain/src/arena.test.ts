@@ -3,6 +3,7 @@ import { deserializeAddress, serializeAddressObj } from "@meshsdk/core";
 
 import { arena } from "./index.js";
 import { bundledBlueprint } from "./blueprint.js";
+import { MINSWAP_V2_PREPROD } from "./bot/minswap.js";
 
 const keyAddress = (pkh: string) =>
   serializeAddressObj(
@@ -103,4 +104,45 @@ describe("arena pre-flight", () => {
     expect(arena.previewSettle(withMin, [price])).toMatchObject({ outcome: "a", scoreA: 24_871_580n, a: 33_950_000n, fee: 1_050_000n }));
 
   it("counts tokens as 0 without prices", () => expect(arena.previewSettle(withMin).outcome).toBe("b"));
+});
+
+describe("which fills count (audit A4, A6)", () => {
+  const ORDER = MINSWAP_V2_PREPROD.orderAddress;
+  const botUnit = "ab".repeat(28) + "01" + "cd".repeat(28);
+  const min = "ef".repeat(28) + "4d494e";
+  const fill = (tx: string, ix: number, amount = [{ unit: "lovelace", quantity: "2000000" }, { unit: min, quantity: "400" }], extra = {}) =>
+    ({ input: { txHash: tx, outputIndex: ix }, output: { address: "addr_test1bot", amount, ...extra } }) as never;
+  // A batch (tx "b1") spent our order (placed by "p1", which spent the bot's token);
+  // "d1" is someone's own transfer; "b2" a batch that spent someone else's order (placed by "p2").
+  const inputs: Record<string, unknown[]> = {
+    b1: [{ tx_hash: "p1", output_index: 1, address: ORDER, amount: [{ unit: "lovelace" }] }],
+    p1: [{ tx_hash: "x", output_index: 0, address: "addr_test1bot", amount: [{ unit: "lovelace" }, { unit: botUnit }] }],
+    d1: [{ tx_hash: "y", output_index: 0, address: "addr_test1someone", amount: [{ unit: "lovelace" }] }],
+    b2: [{ tx_hash: "p2", output_index: 0, address: ORDER, amount: [{ unit: "lovelace" }] }],
+    p2: [{ tx_hash: "z", output_index: 0, address: "addr_test1someone", amount: [{ unit: "lovelace" }] }],
+  };
+  const fetcher = { fetchTxInfo: async (h: string) => ({ inputs: inputs[h] }) } as never;
+
+  it("takes a fill paid by one of the bot's own orders", async () => {
+    const r = await arena.sortFills(fetcher, botUnit, [fill("b1", 0)], [min]);
+    expect(r.fills).toHaveLength(1);
+  });
+  it("leaves a donation, even one paid through someone else's order", async () => {
+    const r = await arena.sortFills(fetcher, botUnit, [fill("d1", 0), fill("b2", 3)], [min]);
+    expect(r.fills).toHaveLength(0);
+    expect(r.others).toHaveLength(2);
+  });
+  it("takes no more fills from a batch than it spent of the bot's orders", async () => {
+    const r = await arena.sortFills(fetcher, botUnit, [fill("b1", 4), fill("b1", 2)], [min]);
+    expect(r.fills.map((f: { input: { outputIndex: number } }) => f.input.outputIndex)).toEqual([2]);
+  });
+  it("leaves a UTxO with a datum, or a token the duel does not trade", async () => {
+    const r = await arena.sortFills(
+      fetcher,
+      botUnit,
+      [fill("b1", 0, undefined, { plutusData: "d87980" }), fill("b1", 1, [{ unit: "lovelace", quantity: "2000000" }, { unit: "99".repeat(30), quantity: "1" }])],
+      [min],
+    );
+    expect(r.fills).toHaveLength(0);
+  });
 });

@@ -420,8 +420,96 @@ test trade_places_an_order() {
   trade(trade_tx(good_order()))
 }
 
-test trade_signed_by_the_player() {
+/// Only the agent trades a bot (audit A4): the player's key alone could merge
+/// a donation and buy the win.
+test trade_signed_by_the_player_fails() fail {
   trade(Transaction { ..trade_tx(good_order()), extra_signatories: [a_key] })
+}
+
+/// Audit A3: a merge that leaves value in a second UTxO at the bot's address.
+test a_merge_leaving_value_beside_the_bot_fails() fail {
+  trade(
+    Transaction {
+      ..merge_tx(700_000, 800_000),
+      outputs: [
+        bot_out(1, lovelace(10 * ada) |> assets.merge(mins(400)), 1),
+        out(home(1), lovelace(stake - 10 * ada - 300_000)),
+      ],
+    },
+  )
+}
+
+/// Audit A4: the bot's agent adds ADA from outside to the bot.
+test a_merge_topping_up_the_bot_fails() fail {
+  trade(
+    Transaction {
+      ..merge_tx(700_000, 800_000),
+      inputs: [
+        at(1, bot_out(1, lovelace(stake), 0)),
+        at(2, out(home(1), mins(400))),
+        at(3, out(key_addr(a_key), lovelace(20 * ada))),
+      ],
+      outputs: [
+        bot_out(
+          1,
+          lovelace(stake + 20 * ada - 300_000) |> assets.merge(mins(400)),
+          1,
+        ),
+      ],
+    },
+  )
+}
+
+/// Audit A4: an order paid for from outside the bot would pay it a top-up when
+/// it fills.
+test an_order_funded_from_outside_fails() fail {
+  let tx = trade_tx(good_order())
+  trade(
+    Transaction {
+      ..tx,
+      inputs: [
+        at(1, bot_out(1, lovelace(stake), 0)),
+        at(3, out(key_addr(a_key), lovelace(2 * ada) |> assets.merge(mins(500)))),
+      ],
+      outputs: [
+        bot_out(1, lovelace(15_500_000), 1),
+        Output {
+          ..order_out(good_order()),
+          value: lovelace(9 * ada) |> assets.merge(mins(500)),
+        },
+        out(key_addr(a_key), lovelace(2 * ada)),
+      ],
+    },
+  )
+}
+
+/// Audit A5: a fill carrying a junk token cannot be merged into the bot.
+test a_merge_with_a_junk_token_fails() fail {
+  trade(
+    Transaction {
+      ..merge_tx(700_000, 800_000),
+      inputs: [
+        at(1, bot_out(1, lovelace(stake), 0)),
+        at(2, out(home(1), mins(400) |> assets.add(stranger, #"6a756e6b", 1))),
+      ],
+      outputs: [
+        bot_out(
+          1,
+          lovelace(stake - 300_000)
+            |> assets.merge(mins(400))
+            |> assets.add(stranger, #"6a756e6b", 1),
+          1,
+        ),
+      ],
+    },
+  )
+}
+
+/// Audit A5: no reference script on the bot.
+test a_bot_with_a_reference_script_fails() fail {
+  let tx = merge_tx(700_000, 800_000)
+  expect [next] = tx.outputs
+  trade(Transaction { ..tx, outputs: [Output { ..next, reference_script: Some(stranger) }] })
 }
 
 test merge_needs_no_rules() {
@@ -481,12 +569,12 @@ test order_in_the_grace_fails() fail {
 }
 
 // ---------------------------------------------------------------- gather
-// In the grace anyone may gather a bot (audit 12 Dec 2026, F3): unsigned by
-// the bot, its fills and orders into its UTxO, the fee paid by the gatherer,
-// no action used.
+// In the grace the other side's agent may gather a bot (audit F3, A4): its
+// fills and orders into its UTxO, the fee paid by the gatherer, no action
+// used.
 
-/// The house gathers a 400 MIN fill into bot A (which has used 5 actions),
-/// paying the fee from its own input.
+/// B's agent gathers a 400 MIN fill into bot A (which has used 3 actions),
+/// the house paying the fee from its own input.
 fn gather_tx(from: Int, to: Int, actions_after: Int, bot_lovelace: Int) {
   Transaction {
     ..transaction.placeholder,
@@ -502,7 +590,7 @@ fn gather_tx(from: Int, to: Int, actions_after: Int, bot_lovelace: Int) {
     ],
     fee: 300_000,
     validity_range: interval.between(from, to),
-    extra_signatories: [house],
+    extra_signatories: [b_agent, house],
   }
 }
 
@@ -510,8 +598,55 @@ fn gather(tx) -> Bool {
   spend(BotDatum { actions: 3 }, Trade, 1, tx)
 }
 
-test anyone_gathers_a_bot_in_the_grace() {
+test the_other_agent_gathers_a_bot_in_the_grace() {
   gather(gather_tx(bell, bell + grace, 3, stake))
+}
+
+/// Audit A3a, A4, A5: without either agent, nobody may gather.
+test a_gather_by_the_house_alone_fails() fail {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      extra_signatories: [house],
+    },
+  )
+}
+
+test a_gather_by_a_player_fails() fail {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      extra_signatories: [b_key],
+    },
+  )
+}
+
+/// Audit A3a: a gather that strips the marked UTxO into a second output at the
+/// bot's address.
+test a_gather_stripping_the_bot_fails() fail {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      outputs: [
+        bot_out(1, lovelace(10 * ada) |> assets.merge(mins(400)), 3),
+        out(home(1), lovelace(stake - 10 * ada)),
+        out(key_addr(house), lovelace(4_700_000)),
+      ],
+    },
+  )
+}
+
+/// Audit A4: a gather that adds the gatherer's ADA to the bot.
+test a_gather_topping_up_the_bot_fails() fail {
+  gather(
+    Transaction {
+      ..gather_tx(bell, bell + grace, 3, stake),
+      outputs: [
+        bot_out(1, lovelace(stake + 2 * ada) |> assets.merge(mins(400)), 3),
+        out(key_addr(house), lovelace(2_700_000)),
+      ],
+    },
+  )
 }
 
 test a_gather_when_the_actions_are_used_up() {
@@ -823,7 +958,21 @@ fn cancel_tx(back: Address) -> Transaction {
   }
 }
 
+/// The cancelled order's 9 ADA goes back into the bot.
 test trade_cancels_its_own_order() {
+  spend(
+    BotDatum { actions: 1 },
+    Trade,
+    1,
+    Transaction {
+      ..cancel_tx(home(1)),
+      outputs: [bot_out(1, lovelace(24_000_000), 2)],
+    },
+  )
+}
+
+/// Audit A3: the cancelled value parked beside the bot, outside the settle.
+test cancel_parking_the_order_value_beside_the_bot_fails() fail {
   spend(BotDatum { actions: 1 }, Trade, 1, cancel_tx(home(1)))
 }
 
@@ -1504,6 +1653,15 @@ test slippage_allows_a_fair_minimum() {
 
 test slippage_refuses_a_low_minimum() fail {
   slippage(9_000)
+}
+
+test slippage_allows_the_quote() {
+  slippage(9_920)
+}
+
+/// Audit A3c: an order asking more than the pool pays could never fill.
+test slippage_refuses_a_minimum_above_the_quote() fail {
+  slippage(9_921)
 }
 
 test only_the_house_unregisters_a_rule() fail {

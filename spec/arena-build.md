@@ -126,9 +126,10 @@ export interface OrderIntent { direction: "buy" | "sell"; amountIn: bigint | "al
 export function buildOpen(p: { fetcher: IFetcher; reg: ArenaRegistry; wallet: WalletInput; terms: DuelTerms; a: PlayerInput }): Promise<Built & { duelId: string }>;
 export function buildJoin(p: { fetcher: IFetcher; reg: ArenaRegistry; wallet: WalletInput; duel: DuelView; b: PlayerInput; now: number; start?: number /* tipTime(); bell = start + lengthMs */ }): Promise<Built>;
 export function tipTime(fetcher: IFetcher): Promise<number | undefined>;
-export function buildTrade(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; orders: OrderIntent[]; cancel: TxInput[]; signer: string /* agent or player key hash */; collateral: WalletInput; now: number }): Promise<Built>;
+export function buildTrade(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; orders: OrderIntent[]; cancel: TxInput[]; signer: string /* the bot's agent key hash: the arena takes no other */; collateral: WalletInput; now: number }): Promise<Built>;
 export function buildMerge(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; signer: string; collateral: WalletInput; now: number }): Promise<Built>;
-export function buildGather(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; payer: WalletInput; now: number }): Promise<Built>; // in the grace, anyone; payer pays
+export function buildGather(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; side: Side; signer: string /* the other side's agent */; payer: WalletInput; now: number }): Promise<Built>; // in the grace; payer pays
+export function sortFills(fetcher: IFetcher, botUnit: string, candidates: UTxO[], allowed: string[]): Promise<{ fills: UTxO[]; others: UTxO[] }>; // which UTxOs beside a bot count as its fills
 export function buildSettle(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; collateral: WalletInput; now: number }): Promise<Built & { preview: SettlePreview }>; // from bell + graceMs
 export function buildCancel(p: { fetcher: IFetcher; reg: ArenaRegistry; duel: DuelView; wallet: WalletInput; now: number }): Promise<Built>;
 export function buildClaim(p: { fetcher: IFetcher; reg: ArenaRegistry; address: string; preimage: { duelId: string; side: Side; payout: string; claimAfter: number }; collateral: WalletInput; now: number }): Promise<Built>;
@@ -188,5 +189,27 @@ Signing: `signers` lists every key hash the tx needs. For a trade, that's the ag
   merges and cancels.
 - **The house signs no open or join (A1).** `/submit` sends the player's
   signed tx as it is, and a build that would need the house's key is refused.
+- **The bot's value (A3, A4, A5; supersedes the gather above).** Only the
+  bot's agent may `Trade` it (not the player's key), and in the grace only
+  the other side's agent may gather it. The marked UTxO is the trade's only
+  output at the bot's address and holds exactly its inputs and cancelled
+  orders, less the new orders and (unless gathered) the fee, with no
+  negative remainder: nothing is added, nothing parked beside it, and no
+  order is paid from outside (`E_LEAK`). It holds at most ADA, its token and
+  one token per pool, and no reference script (`E_ASSETS`), so the settle
+  stays small. The slippage rule also refuses a minimum receive above the
+  pool's quote: an order that could never fill would park value outside
+  the settle (`E_SLIP`).
+- **Which fills count (A4, A6).** `DuelView.bots[side].fills` holds only
+  UTxOs with no datum, holding only ADA and the duel's tokens, produced by a
+  transaction that spent one of this bot's own orders (placed by a
+  transaction that spent the bot's token), at most 8. Everything else is
+  `others`, left for the side's claim: a donation, even one paid through
+  someone else's order to this address, never counts. The provenance check
+  reads transaction inputs from the provider (Blockfrost/Demeter tx info,
+  Koios `tx_utxos`). The claim spends inline-datum UTxOs as such and leaves
+  datum-hash ones.
+- **Residual.** The agent keys are the backend's: a duel whose agents a
+  player holds (built outside this app) could still merge a donation.
 - These change the arena's hash: they take effect with a new arena version on
   preprod. v2 stays as deployed until then.

@@ -9,13 +9,13 @@
 ////   `join_by`). The settle scores each bot by its ADA plus its tokens' worth
 ////   sold to the duel's pools (read by reference), and the winner takes both
 ////   bots, tokens included; a tie refunds each.
-//// - spend a bot UTxO: `Trade` (its agent or player; new orders before the
-////   bell, cancels and merges until the grace ends). Value
-////   at the bot's address, plus its cancelled orders, must stay there or go
-////   into orders that pay it back; only the capped network fee leaves.
-////   In the grace, anyone may also gather a bot: cancel its orders and merge
-////   its fills into its UTxO, unsigned, paying the fee themselves and using
-////   no action, so a player cannot keep value out of the settle.
+//// - spend a bot UTxO: `Trade` (its agent only; new orders before the bell,
+////   cancels and merges until the grace ends). The marked UTxO is the bot's
+////   only output and holds exactly its inputs and cancelled orders, less the
+////   new orders (which pay it back) and the capped network fee; only ADA,
+////   its token and the pools' tokens, no reference script. In the grace,
+////   either side's agent may also gather a bot: cancel its orders and merge
+////   its fills into it, paying the fee themselves and using no action.
 //// - fills beside a bot UTxO: spent with it, or by `Claim` after `claim_after`
 ////   (no earlier than the settle opens: `join_by + length + grace`).
 //// - any transaction that spends a Minswap order must be a `Trade` of a bot:
@@ -477,16 +477,15 @@ fn validate_trade(
   let value_in = list.concat(ins, cancelled)
     |> list.map(fn(i) { i.output.value })
     |> sum
-  let value_out = value_at(self.outputs, home)
-    |> assets.merge(list.map(orders, fn(o) { o.value }) |> sum)
-    |> assets.merge(assets.from_lovelace(self.fee))
   expect [next] = outputs_holding(self.outputs, arena, name)
-  // The bot's own side signs a trade, pays its fee and uses an action. In the
-  // grace, anyone may instead gather the bot: no new orders, at least one fill
-  // or order taken in, every input's value home, the fee paid by the gatherer
-  // and no action used. So the house or the other side can pull a bot's fills
-  // and pending orders into the settle even when its own side will not.
-  let by_bot = signed(self, p.agent) || signed(self, p.key)
+  // Only the bot's agent trades it: it signs, pays the fee from the bot and
+  // uses an action. The player's own key may not (audit A4): with it, a
+  // losing player could merge a donation into the bot and buy the win. In
+  // the grace, the other side's agent may instead gather the bot: no new
+  // orders, at least one fill or order taken in, the fee paid by the
+  // gatherer and no action used, so fills and pending orders reach the
+  // settle even when the bot's actions are used up.
+  let by_bot = signed(self, p.agent)
   let gather = and {
       orders == [],
       when lower_bound(self.validity_range) is {
@@ -495,23 +494,41 @@ fn validate_trade(
       },
       hi <= bell + d.grace,
       list.length(ins) + list.length(cancelled) >= 2,
+      signed(self, d.a.agent) || signed(self, b.agent),
     }
   let counted = if by_bot {
     actions + 1
   } else {
     actions
   }
-  let value_kept = if by_bot {
-    value_out
-  } else {
-    assets.merge(value_out, assets.from_lovelace(-self.fee))
-  }
+  // Exactly what came in stays in the marked UTxO, less the new orders and,
+  // unless gathered, the fee: nothing added, nothing parked beside it at the
+  // bot's address (audit A3, A4).
+  let kept = value_in
+    |> assets.merge(assets.negate(list.map(orders, fn(o) { o.value }) |> sum))
+    |> assets.merge(
+        assets.from_lovelace(
+          if by_bot {
+            -self.fee
+          } else {
+            0
+          },
+        ),
+      )
   and {
     rule(
       duel == id && list.all(ins, fn(i) { i.output.address == home }),
       @"E_MIXED",
     ),
     rule(by_bot || gather, @"E_SIGNER"),
+    // Only ADA, the bot's token and one token per pool, and no reference
+    // script: what the settle reads stays small (audit A5).
+    rule(
+      next.reference_script == None && list.length(assets.flatten(next.value)) <= 2 + list.length(
+        d.pools,
+      ),
+      @"E_ASSETS",
+    ),
     // New orders before the bell; cancels and merges until the grace ends.
     rule(hi <= bell || orders == [] && hi <= bell + d.grace, @"E_LATE"),
     rule(
@@ -531,7 +548,17 @@ fn validate_trade(
       @"E_ORDER",
     ),
     rule(self.fee <= d.max_tx_fee, @"E_FEE"),
-    rule(covers(value_kept, value_in), @"E_LEAK"),
+    rule(
+      and {
+        list.filter(self.outputs, fn(o) { o.address == home }) == [next],
+        // Orders are paid from the bot alone: an order funded from outside
+        // would pay a top-up into the bot when it fills.
+        list.all(assets.flatten(kept), fn(x) { x.3rd >= 0 }),
+        covers(next.value, kept),
+        covers(kept, next.value),
+      },
+      @"E_LEAK",
+    ),
     rule(
       orders == [] || list.all(
         d.rules,
