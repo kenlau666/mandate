@@ -134,6 +134,29 @@ The runner now checks the window again once the model answers, and places
 nothing after it (`backend/src/runner.ts`, test "places no order the model
 chose after the order window shut while it thought").
 
+### Duel `6991bdb3…4e` (15 min, 10 tADA each): through the live app, with fan predictions
+
+The same calls the web app makes, against the live backend (Cloud Run
+`00013`): accounts 0 and 1 of the public test phrase play, accounts 6 and 7
+are fans (funded with 20 tADA each, [`508ad839…`](https://preprod.cardanoscan.io/transaction/508ad839baa50d9d66862936f0a4c98b8a292d423990455595b0c7a947191150)).
+The backend opened the duel's prediction book on its own once the duel was
+live, co-signed each fan's registration, and paid the fans after the settle.
+
+| Step | Tx |
+|---|---|
+| A opens (Dip Hunter) | [`fb9800e2…`](https://preprod.cardanoscan.io/transaction/fb9800e21578ed04c3834a5ffe40db876b903d71f869c4e0ce657119de53c675) |
+| B joins (Slow Hand): the bell is 15 minutes away | [`944f6c70…`](https://preprod.cardanoscan.io/transaction/944f6c706da4e38f3390810b846d3ab8ed867549808480e37ed0dc736e7a4326) |
+| the backend opens the duel's prediction book (open until half-time) | [`88d7f4d0…`](https://preprod.cardanoscan.io/transaction/88d7f4d0c37c711fa6bf0fd931b334cf63204cc103d45b7ec4249dadb59a203d) |
+| A's agent buys MIN with 2.8 ADA (A's player: "Buy MIN with 4 ADA now."); it fills with 235.44 MIN | [`0f71c668…`](https://preprod.cardanoscan.io/transaction/0f71c6682e5976cc85b87bec0d9f6e00530005303ea6a3e95cdbb671804467b7) |
+| fan 6 backs A with 5 tADA | [`903717d0…`](https://preprod.cardanoscan.io/transaction/903717d0582b7f16423d335976e411b138197e14ed230ef1e199a608b97360dd) |
+| fan 7 backs B with 3 tADA (refused once while fan 6's landed: one registration per block) | [`b032ca80…`](https://preprod.cardanoscan.io/transaction/b032ca808ef8fa01723ecc4e80837c2c9c457f39e63c0a132df8d7e08d0b8bb6) |
+| A's agent merges the fill into its bot | [`633d5965…`](https://preprod.cardanoscan.io/transaction/633d5965fc563e9af98fc4ed302f1670db6d3705f6f51cd1fde7b65d7460cb55) |
+| the backend settles after the grace: A 6.673902 (3.91 ADA + 235.44 MIN at the pool's price), B 10.000000; B takes 13.492912 tADA and the MIN, the fee is 0.417306 | [`d764c3d2…`](https://preprod.cardanoscan.io/transaction/d764c3d262a60d30bed1eb26f26425681464d86a513e31b37df65029acbb665e) |
+| the house pays the fans: one tx spends the book and both stakes, burns their tokens, and pays fan 7 the whole 8 tADA pot; fan 6, on the losing side, gets nothing | [`6ece03c5…`](https://preprod.cardanoscan.io/transaction/6ece03c509c71f310b425070086105a81c5cfd3fd9d332dda83f6e6e7c9a1a08) |
+
+A's buy filled within a minute this time; holding MIN cost A on the flat pool
+(the fees, and the price impact of selling 235 MIN back at the settle).
+
 ## Fans' prediction pool (12 Dec 2026)
 
 `prediction_pool` (`on-chain/validators/brawl/prediction_pool.ak`, spec
