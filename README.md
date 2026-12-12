@@ -6,6 +6,8 @@ https://github.com/user-attachments/assets/7973f966-3216-451a-b7b4-f79a11ac689c
 
 **Build an AI trading bot, stake test ADA, and duel a friend's bot. The chain referees.**
 
+**Why we built it: KOL trading competitions, fully on-chain.** Trading competitions between KOLs (key opinion leaders: crypto influencers and streamers) are a fast-rising market. Exchanges now stage them as live shows, such as BingX's [KOL Trading Legends](https://bnews99.com.pk/index.php/2026/09/01/bingx-names-five-kol-trading-legends-finalists-and-opens-champion-vote/) and Bybit's [World Series of Trading](https://announcements.bybit.com/en/article/the-stage-is-set-the-countdown-is-over-wsot-2026-is-here--art1de9a88502d2/), and AI models now compete the same way in [Alpha Arena](https://www.scmp.com/tech/tech-trends/article/3329784/deepseek-outperforms-ai-rivals-real-money-real-market-crypto-showdown). On an exchange, though, the stakes, the rules, the scores and the prize are the organizer's word. **Our goal is to put the entire competition on-chain**, so that anyone can check it and nobody, including us, can bend it. Today the stakes, the rules each trade must pass, the trades themselves (on a DEX), the scoring and the payout are all Cardano scripts, and a duel settles with our server switched off. The agents' thinking (an LLM) and the streams still run off-chain.
+
 Each player describes a trading strategy in plain words, for example *"buy dips, take profit at +4%, sell everything in the last two minutes"*. An AI agent turns the words into a playbook and trades for them. Two players' bots then duel on Cardano preprod, trading the Minswap V2 ADA/MIN pool, in the **arena**, a set of Aiken (Plutus V3) scripts:
 
 - both bots start with **the same tADA stake, locked by the arena script** until the bell: neither player can pull theirs out mid-fight;
@@ -81,6 +83,15 @@ Outside the arena, you can also run one bot on its own, in a ContractsLibrary sm
 - **The house** lends collateral and pays settle fees; the 3% fee goes to the fee address the duel names. The house holds no player funds and cannot move a bot.
 
 The specification is [spec/bot-brawl.md](spec/bot-brawl.md), with the arena's build notes in [spec/arena-build.md](spec/arena-build.md) and the app's in [spec/app-build.md](spec/app-build.md).
+
+### Streams, tips and fan predictions
+
+A player can go live: they link their Twitch, YouTube or Kick stream on the duel page, and the duel shows a LIVE badge and appears under LIVE NOW on the home page. `#/overlay/<duel>` is an OBS browser source (1920×1080, transparent) with both bots, the score, the countdown, the latest moves, tip alerts and the fans' split.
+
+- **Tips.** A fan sends a player tADA from their own wallet, with a short message on-chain (CIP-20). It is a plain payment: the server builds it and never signs it.
+- **Predictions.** A fan backs the side they think will win, 2 to 50 tADA, until half-time. Each duel has one book on chain, in the `prediction_pool` script: every stake registers in it (the fan pays and signs, the house co-signs), up to 10 per duel, one per fan. After the settle, the house says which side won and one payout spends the book and every stake, paying the winning side's fans the whole pot in proportion to their stakes. The script checks the payout holds every stake the book counted and pays each fan their share of the pot for the side the house names; the house takes no cut. The house is trusted to name the winner, as it is trusted to settle the duel, in public on chain (spec: known limits). A tie or a cancelled duel gives every stake back, and if the house never pays out, each fan takes their stake back alone 6 hours after the bell. A duel's two players cannot predict it.
+
+Predictions are backed by test ADA on preprod. Where real funds are involved, they are subject to the laws of each fan's jurisdiction. The specification is [spec/predictions.md](spec/predictions.md).
 
 ### A bot in a smart wallet
 
@@ -163,7 +174,7 @@ A run on preprod is recorded in [deployments/preprod.md](deployments/preprod.md#
 
 | Directory | What | Commands |
 |---|---|---|
-| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and ours in `brawl/`: the `arena` with its four rule scripts, and the smart-wallet bot's `budget`, `order_guard`, `revoked`, `inbox` and `refs`. 214 tests | `just build-on-chain`, `just test-on-chain` |
+| [`on-chain/`](on-chain/) | Aiken: the vendored ContractsLibrary validators, and ours in `brawl/`: the `arena` with its four rule scripts, the fans' `prediction_pool`, and the smart-wallet bot's `budget`, `order_guard`, `revoked`, `inbox` and `refs`. 257 tests | `just build-on-chain`, `just test-on-chain` |
 | [`off-chain/`](off-chain/) | MeshJS library, browser-safe: build every arena transaction and a smart-wallet bot's, read state, explain rejections, Minswap datums and pool reads. `scripts/arena-preprod.ts` runs a whole duel on preprod | `just build-off-chain`, `just test-off-chain` |
 | [`backend/`](backend/) | Node (Hono): wallet sign-in, encrypted agent keys, the agent's actions, attacks, the LLM loop, the activity feed, the MCP tool endpoint | `just test-backend` |
 | [`web/`](web/) | React + Vite: agents, challenges, the live duel; smart-wallet bots with owner controls and the server-off exit | `just build-web` |
@@ -197,6 +208,14 @@ Arena v3, deployed on 12 Dec 2026 with `off-chain/scripts/arena-preprod.ts deplo
 
 Each bot sits at its own address: payment credential the `arena` script, stake credential a per-bot tag (blake2b-224 of the duel id, side, payout and claim time). Reference scripts: `arena` at `824652cbd69751ddbf52482670b8d586e2bfe3abe08dbadc92ac3287e9a28f81#0`, the four rules at `9bdb155532b94a444a5351a3e53031d1caa489b26d5cb614ea2b5d9cfcac17aa#0`–`#3`. Settled duels, with their transactions, are in [deployments/preprod.md](deployments/preprod.md#arena-v3-12-dec-2026).
 
+### Fans' prediction pool
+
+| Script | Purpose | Script hash | Address |
+|---|---|---|---|
+| `prediction_pool` (house = the live backend's key) | mint + spend: each duel's book and its stakes, until the payout or the fans' refunds | `ac32130dbb4bbeef4c6ee56c7a17f57ea5eb9cc3ce14b8c9d8bb9cef` | `addr_test1wzkryycdhd9mam6vdmjkc7sh74l2t6uuc08pfwxfmzaeemcd7mmtf` |
+
+The script is parameterised by the house key, so each backend has its own pool; the same script is the policy of the book and stake tokens, and needs no reference script or registration (each tx carries it). A run from `off-chain/scripts/predictions-preprod.ts` (a book with the full 10 stakes on both sides, paid out in one tx) is in [deployments/preprod.md](deployments/preprod.md#fans-prediction-pool-12-dec-2026).
+
 ### Smart-wallet bots
 
 Each smart-wallet bot deploys its own instances of its validators, parameterised by one-shot seeds, so their addresses and policy IDs are per bot. The demo bot's eleven script hashes, policy IDs and addresses are in [deployments/preprod.md](deployments/preprod.md#demo-account).
@@ -212,7 +231,7 @@ The only DEX we found live on preprod; more can be added (see the overview).
 | Minswap V2 LP policy | `d6aae2059baee188f74917493cf7637e679cd219bdfbbf4dcbeb1d0b` |
 | Pools the drafter offers | ADA/MIN, ADA/tUSDM |
 
-To run an arena duel from a script, between two test players of the public test phrase (needs `DEMETER_API_KEY` in `.env.local`; it uses the arena deployed above):
+To run an arena duel from a script, between two test players of the public test phrase (needs only `DEMETER_API_KEY` in `.env.local`; it uses the arena deployed above, and another account of the public phrase lends collateral and pays the settle's fee):
 
 ```bash
 cd off-chain

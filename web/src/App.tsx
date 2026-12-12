@@ -15,6 +15,8 @@ import { Rescue } from "./Rescue";
 import { CORNER, Robot } from "./Robot";
 import { music } from "./music";
 import { OpenMatches } from "./OpenMatches";
+import { LiveNow } from "./LiveNow";
+import { Overlay } from "./Overlay";
 import { justUnlocked, musicOn, setMusic, setSfx, sfx, unlock, useAudioStatus } from "./sfx";
 
 /** Hash routes, so a challenge link works on any static host. */
@@ -90,7 +92,7 @@ export function App() {
 
   // Garage and title screens get the calm loop; the duel page picks its own.
   useEffect(() => {
-    if (parts[0] !== "duel") music(parts[0] === "wallet" || parts[0] === "rescue" ? null : "menu");
+    if (parts[0] !== "duel") music(parts[0] === "wallet" || parts[0] === "rescue" || parts[0] === "overlay" ? null : "menu");
   }, [parts[0]]);
 
   const down = status === "down";
@@ -98,6 +100,9 @@ export function App() {
   const llmReady = status !== null && status !== "down" && status.llm.ready;
   const walletConn: Connected | null = player?.browser ? { wallet: player.browser, address: player.address, name: player.name } : null;
   const signedIn = Boolean(me && player && me.pkh === player.pkh);
+
+  // The OBS overlay: no site chrome, a transparent page.
+  if (parts[0] === "overlay" && parts[1]) return <Overlay id={parts[1]} />;
 
   let body;
   if (down || parts[0] === "rescue") {
@@ -296,6 +301,7 @@ function Hero(p: { mode: string; player: Player | null; onCip30: (id: string) =>
           </>
         )}
         {p.mode === "fake" && !p.player && <p className="muted small">Practice arena: a demo wallet is enough and no real tADA moves. Two tabs = two players.</p>}
+        {p.mode !== "off" && <LiveNow go={(h) => (location.hash = h)} />}
         {p.mode !== "off" && <OpenMatches go={(h) => (location.hash = h)} title="IN THE RING NOW" />}
       </div>
     </section>
@@ -371,6 +377,7 @@ function Home({ go }: { go: (h: string) => void }) {
     <section className="garage">
       <Steps at={1} />
       <h1 className="shout-title">THE GARAGE</h1>
+      <LiveNow go={go} />
       <OpenMatches me={me} go={go} title="OPEN MATCHES" empty="Nobody's in the ring right now. Pick a fighter below and open a match: it shows up here for anyone to take." />
       <FighterSelect onPick={(a) => go(`#/fight/${a.id}`)} onNew={() => go("#/agents/new")} />
       <h2 className="shout-title small">FIGHT RECORD</h2>

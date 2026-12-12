@@ -35,6 +35,13 @@ export interface DuelResult {
   tokensB?: string;
 }
 
+/** A side's player streaming the duel (null when not). The link is https on Twitch, YouTube or Kick. */
+export interface StreamInfo {
+  url: string | null;
+  handle: string | null;
+  since: number;
+}
+
 export interface DuelBrief {
   id: string;
   state: DuelState;
@@ -42,9 +49,44 @@ export interface DuelBrief {
   stake: string;
   lengthMs: number;
   bell?: number;
-  a: { agentName: string; ownerPkh: string };
-  b: { agentName: string; ownerPkh: string } | null;
+  a: { agentName: string; ownerPkh: string; stream?: StreamInfo | null };
+  b: { agentName: string; ownerPkh: string; stream?: StreamInfo | null } | null;
   result?: DuelResult;
+}
+
+/** A duel on the LIVE NOW board: being fought right now. */
+export interface LiveBrief {
+  id: string;
+  state: DuelState;
+  stake: string;
+  lengthMs: number;
+  bell?: number;
+  streamed: boolean;
+  viewers: number;
+  a: { agentName: string; ownerPkh: string; style: Style; stream: StreamInfo | null };
+  b: { agentName: string; ownerPkh: string; style: Style; stream: StreamInfo | null };
+}
+
+/** The fans' split of a duel, when the server has one (GET /api/duels/:id/predictions). ADA as numbers. */
+export interface FanSplit {
+  open: boolean;
+  /** When predictions close (half-time); null while the bell is not set. */
+  closesAt: number | null;
+  totals: { a: number; b: number };
+  count: { a: number; b: number };
+}
+
+/** The fans' predictions on a duel, for the duel page: the split, the caller's own, and the payout. */
+export interface Predictions extends FanSplit {
+  min: number;
+  max: number;
+  /** The prediction pool's address on the real arena (null on the fake one). */
+  pool: string | null;
+  mine: { side: Side; ada: number; refundAfter: number }[];
+  /** The caller can take their stake back: the deadline passed and the house never paid out. */
+  refundable: boolean;
+  resolved: { winner: Side | "void"; txHash: string | null; paid: { fan: string; ada: number }[] } | null;
+  notice: string;
 }
 
 /** A duel on the open matches board: anyone signed in may join it. */
@@ -75,6 +117,8 @@ export interface SideSnapshot {
   lastReason?: string;
   lastBy?: "llm" | "rules";
   command?: string;
+  /** Older servers leave it out. */
+  stream?: StreamInfo | null;
 }
 
 export interface DuelSnapshot {
@@ -95,6 +139,8 @@ export interface DuelSnapshot {
   sides: { a: SideSnapshot | null; b: SideSnapshot | null };
   result?: DuelResult;
   txs: Partial<Record<"open" | "join" | "settle" | "cancel" | "claimA" | "claimB", string>>;
+  /** Open live streams of the duel page right now (older servers leave it out). */
+  viewers?: number;
 }
 
 export interface DuelEvent {
@@ -102,7 +148,7 @@ export interface DuelEvent {
   duelId: string;
   at: number;
   side?: Side;
-  kind: "decision" | "trade" | "skip" | "fill" | "merge" | "command" | "settle" | "cancel" | "claim" | "info" | "error";
+  kind: "decision" | "trade" | "skip" | "fill" | "merge" | "command" | "settle" | "cancel" | "claim" | "info" | "error" | "tip";
   title: string;
   detail?: string;
   txHash?: string;
@@ -128,6 +174,33 @@ export const arenaApi = {
   lobbies: () => r<LobbyBrief[]>("GET", "/api/lobbies").catch(() => [] as LobbyBrief[]),
   duel: (id: string) => r<{ duel: DuelBrief; snapshot: DuelSnapshot | null; events: DuelEvent[] }>("GET", `/api/duels/${id}`),
   command: (id: string, text: string) => r<{ ok: true; side: Side }>("POST", `/api/duels/${id}/command`, { text }),
+  /** Public: duels being fought now, streamed ones first. An older backend has none: empty. */
+  live: () => r<LiveBrief[]>("GET", "/api/live").catch(() => [] as LiveBrief[]),
+  /** The duel's player marks their side as streamed (or not). */
+  goLive: (id: string, body: { live: boolean; streamUrl?: string; handle?: string }) =>
+    r<{ side: Side; stream: StreamInfo | null }>("POST", `/api/duels/${id}/live`, body),
+  /** A fan's tip to a side's player: an unsigned payment for the fan's wallet to sign. */
+  tip: (id: string, body: { side: Side; amountAda: number; message?: string; handle?: string; wallet: WalletInput }) => r<Built>("POST", `/api/duels/${id}/tip`, body),
+  tipSubmit: (id: string, txHex: string) => r<{ txHash: string; event: DuelEvent }>("POST", `/api/duels/${id}/tip/submit`, { txHex }),
+  /** The fans' predictions, or null when the server has none (an older backend). */
+  predictions: (id: string) => r<Predictions>("GET", `/api/duels/${id}/predictions`).catch(() => null),
+  /** A fan backs a side: an unsigned registration in the duel's book, for the fan's wallet to sign. */
+  predict: (id: string, body: { side: Side; amountAda: number; wallet: WalletInput }) => r<Built & { notice: string }>("POST", `/api/duels/${id}/predictions`, body),
+  /** The fan's own stake back, once past the book's deadline (the house never paid out). */
+  refundPrediction: (id: string, body: { wallet: WalletInput }) => r<Built>("POST", `/api/duels/${id}/predictions/refund`, body),
+  /** Submit a signed registration (the server co-signs it) or refund. */
+  predictSubmit: (id: string, txHex: string) => r<{ txHash: string }>("POST", `/api/duels/${id}/predictions/submit`, { txHex }),
+  /** The fans' split, or null when the server has none for this duel (any status but 200). */
+  async fanSplit(id: string): Promise<FanSplit | null> {
+    try {
+      const res = await fetch(`${API_BASE}/api/duels/${id}/predictions`, { credentials: API_BASE ? "omit" : "same-origin" });
+      if (res.status !== 200) return null;
+      const d = (await res.json()) as FanSplit;
+      return d && d.totals && d.count ? d : null;
+    } catch {
+      return null;
+    }
+  },
   /** A token for an MCP client (Claude Code, Codex…) to play for this player: read duels, command their own bots. Shown once. */
   arenaToken: () => r<{ token: string }>("POST", "/api/arena/tokens"),
   revokeArenaTokens: () => r<{ ok: true; revoked: number }>("DELETE", "/api/arena/tokens"),

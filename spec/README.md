@@ -23,3 +23,5 @@ against: if the code and the spec disagree, one of them is wrong.
 
 - [`bot-brawl.md`](bot-brawl.md): a bot (a ContractsLibrary smart wallet
   whose agent may only act within on-chain rules) and the duel between two bots.
+- [`predictions.md`](predictions.md): fans' streams, tips and predictions,
+  and the prediction pool that holds the predictions' tADA.

@@ -69,7 +69,7 @@ async function rig(
     }
   };
 
-  return { app, store, arena, runner, house, alice, bob, tick, now: () => t, jump: (ms: number) => void (t += ms) };
+  return { app, store, arena, runner, house, alice, bob, signIn, tick, now: () => t, jump: (ms: number) => void (t += ms) };
 }
 
 describe("fake arena", () => {
@@ -520,6 +520,123 @@ describe.each([
     const verify = () => app.request("/api/auth/verify", { method: "POST", body: JSON.stringify({ address: p.address, ...sig }), headers: { "content-type": "application/json" } });
     expect((await verify()).status).toBe(200);
     expect((await verify()).status).not.toBe(200); // each nonce signs in once
+  }, 60_000);
+});
+
+describe("streams and tips (fake arena)", () => {
+  /** A live duel between Alice (A) and Bob (B), and Carol, a fan. */
+  async function liveDuel() {
+    const r = await rig([3000, 3000], async () => ({ action: "hold", pct: 0, reason: "Waiting.", by: "rules" }));
+    const { alice, bob, tick } = r;
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Hold.", style: "degen", aggression: 5 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, stakeAda: 10, wallet: { utxos: [], changeAddress: alice.address } });
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(2000);
+    const carol = await r.signIn();
+    return { ...r, id: open.duelId as string, carol };
+  }
+
+  it("lets only the duel's players go live, with a Twitch, YouTube or Kick https link, and shows it in the brief and snapshot", async () => {
+    const { app, alice, bob, carol, id } = await liveDuel();
+    const live = (who: typeof alice, body: unknown) => who.call("POST", `/api/duels/${id}/live`, body);
+    // Not signed in, not a player, a bad body.
+    expect((await app.request(`/api/duels/${id}/live`, { method: "POST", body: JSON.stringify({ live: true }), headers: { "content-type": "application/json" } })).status).toBe(401);
+    await expect(live(carol, { live: true })).rejects.toThrow(/403/);
+    await expect(live(alice, { streamUrl: "https://twitch.tv/alice" })).rejects.toThrow(/400 Say live/);
+    // Only https on the three hosts.
+    for (const bad of ["http://twitch.tv/alice", "https://evil.com/twitch.tv", "https://twitch.tv.evil.com/x", "javascript:alert(1)", "https://user:pw@kick.com/a", "not a link"])
+      await expect(live(alice, { live: true, streamUrl: bad }), bad).rejects.toThrow(/400/);
+    await expect(live(alice, { live: true, handle: "x".repeat(25) })).rejects.toThrow(/400 A handle/);
+    // Alice goes live; the handle is cleaned.
+    const on = await live(alice, { live: true, streamUrl: "https://www.twitch.tv/alice#chat", handle: " <b>Alice\u202e</b> " });
+    expect(on).toMatchObject({ side: "a", stream: { url: "https://www.twitch.tv/alice", handle: "bAlice b" } });
+    await live(bob, { live: true, streamUrl: "https://youtu.be/abc" });
+    await live(bob, { live: true });
+    const { duel, snapshot, events } = await (await app.request(`/api/duels/${id}`)).json();
+    expect(duel.a.stream).toMatchObject({ url: "https://www.twitch.tv/alice", handle: "bAlice b" });
+    expect(duel.b.stream).toMatchObject({ url: null, handle: null });
+    expect(snapshot.sides.a.stream.url).toBe("https://www.twitch.tv/alice");
+    expect(snapshot.viewers).toBe(0);
+    expect(events.filter((e: any) => /streaming this fight live/.test(e.title))).toHaveLength(2);
+    // And off again.
+    await live(alice, { live: false });
+    expect((await (await app.request(`/api/duels/${id}`)).json()).duel.a.stream).toBeNull();
+  }, 60_000);
+
+  it("lists live duels on the public LIVE NOW board, streamed first", async () => {
+    const { app, alice, bob, carol, signIn, tick, id } = await liveDuel();
+    const board = async () => (await (await app.request("/api/live")).json()) as any[];
+    // A second fight, not streamed, between Carol and Dave.
+    const dave = await signIn();
+    const gamma = await carol.call("POST", "/api/agents", { name: "Gamma", words: "x", playbook: "Hold.", style: "dip", aggression: 2 });
+    const delta = await dave.call("POST", "/api/agents", { name: "Delta", words: "x", playbook: "Hold.", style: "momentum", aggression: 2 });
+    const open = await carol.call("POST", "/api/duels", { agentId: gamma.id, wallet: { utxos: [], changeAddress: carol.address } });
+    await carol.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, carol.pkh) });
+    await tick(2000);
+    // A lobby is not live.
+    expect((await board()).map((d) => d.id)).toEqual([id]);
+    const join = await dave.call("POST", `/api/duels/${open.duelId}/join`, { agentId: delta.id, wallet: { utxos: [], changeAddress: dave.address } });
+    await dave.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, dave.pkh) });
+    await tick(2000);
+    expect(new Set((await board()).map((d) => d.id))).toEqual(new Set([id, open.duelId]));
+    // Bob streams the first fight (the older one): it goes on top.
+    await bob.call("POST", `/api/duels/${id}/live`, { live: true, streamUrl: "https://kick.com/bob", handle: "bobby" });
+    await alice.call("POST", `/api/duels/${open.duelId}/live`, { live: true }).catch(() => undefined); // not her duel: refused
+    const list = await board();
+    expect(list.map((d) => d.id)).toEqual([id, open.duelId]);
+    expect(list[0]).toMatchObject({
+      state: "live",
+      stake: "10000000",
+      streamed: true,
+      viewers: 0,
+      a: { agentName: "Alpha", style: "degen", stream: null },
+      b: { agentName: "Beta", style: "steady", stream: { url: "https://kick.com/bob", handle: "bobby" } },
+    });
+    expect(list[0].bell).toBeGreaterThan(0);
+    expect(list[1]).toMatchObject({ streamed: false, a: { agentName: "Gamma" }, b: { agentName: "Delta" } });
+  }, 60_000);
+
+  it("builds a fan's tip to a player, submits only what it built for that fan, unsigned by the server, and puts it in the feed", async () => {
+    const { app, arena, alice, bob, carol, tick, id } = await liveDuel();
+    const tip = (who: typeof alice, body: Record<string, unknown>) =>
+      who.call("POST", `/api/duels/${id}/tip`, { wallet: { utxos: [], changeAddress: who.address }, ...body });
+    // Amount 1–100 tADA, message at most 80 characters, a real side.
+    await expect(tip(carol, { side: "a", amountAda: 0.5 })).rejects.toThrow(/400/);
+    await expect(tip(carol, { side: "a", amountAda: 101 })).rejects.toThrow(/400/);
+    await expect(tip(carol, { side: "c", amountAda: 5 })).rejects.toThrow(/400/);
+    await expect(tip(carol, { side: "a", amountAda: 5, message: "x".repeat(81) })).rejects.toThrow(/400/);
+    const built = await tip(carol, { side: "a", amountAda: 5, message: "  go\u0000 Alpha <3 ", handle: "carol" });
+    expect(built.signers).toEqual([carol.pkh]);
+    // Only Carol may submit it, unsigned it fails, and the server adds no signature.
+    await expect(bob.call("POST", `/api/duels/${id}/tip/submit`, { txHex: fakeSign(built.txHex, bob.pkh) })).rejects.toThrow(/did not build/);
+    await expect(carol.call("POST", `/api/duels/${id}/tip/submit`, { txHex: built.txHex })).rejects.toThrow(/409 The chain refused it: E_SIG/);
+    const sent = await carol.call("POST", `/api/duels/${id}/tip/submit`, { txHex: fakeSign(built.txHex, carol.pkh) });
+    expect(sent.txHash).toMatch(/^[0-9a-f]{64}$/);
+    // Once only.
+    await expect(carol.call("POST", `/api/duels/${id}/tip/submit`, { txHex: fakeSign(built.txHex, carol.pkh) })).rejects.toThrow(/did not build/);
+    const { events } = await (await app.request(`/api/duels/${id}`)).json();
+    const ev = events.find((e: any) => e.kind === "tip");
+    expect(ev).toMatchObject({ side: "a", title: 'carol tipped 5 tADA: "go Alpha 3"', txHash: sent.txHash });
+    // A fan without a handle shows as a short address; no message, no quote.
+    const plain = await tip(bob, { side: "a", amountAda: 2 });
+    await bob.call("POST", `/api/duels/${id}/tip/submit`, { txHex: fakeSign(plain.txHex, bob.pkh) });
+    const last = (await (await app.request(`/api/duels/${id}`)).json()).events.filter((e: any) => e.kind === "tip").at(-1);
+    expect(last.title).toBe(`${bob.address.slice(0, 12)}…${bob.address.slice(-4)} tipped 2 tADA`);
+    // The payment lands, to Alice's address, with the CIP-20 message.
+    await tick(2000);
+    expect(arena.fake!.tips[0]).toMatchObject({ to: alice.address, lovelace: 5_000_000n, msg: ["Bot Brawl tip for Alpha", "go Alpha 3"] });
+  }, 60_000);
+
+  it("refuses a player tipping their own side", async () => {
+    const { alice, bob, id } = await liveDuel();
+    await expect(alice.call("POST", `/api/duels/${id}/tip`, { side: "a", amountAda: 5, wallet: { utxos: [], changeAddress: alice.address } })).rejects.toThrow(/400 You can't tip yourself/);
+    await expect(bob.call("POST", `/api/duels/${id}/tip`, { side: "b", amountAda: 5, wallet: { utxos: [], changeAddress: bob.address } })).rejects.toThrow(/400 You can't tip yourself/);
+    // The other corner's player is a fan of A, though.
+    await expect(bob.call("POST", `/api/duels/${id}/tip`, { side: "a", amountAda: 5, wallet: { utxos: [], changeAddress: bob.address } })).resolves.toMatchObject({ signers: [bob.pkh] });
   }, 60_000);
 });
 

@@ -13,6 +13,7 @@ import type { Chain } from "./config.js";
 import { type Keystore, newAgentKey, walletFromWords } from "./keystore.js";
 import { type Move, type MoveContext, decideMove } from "./playbook.js";
 import type { DuelRecord, DuelSide, Store } from "./store.js";
+import { type PublicStream, streamOf } from "./streams.js";
 
 const ADA = 1_000_000n;
 /** What a Minswap order holds back for its outputs' minimum ADA; it returns on fill and on cancel. */
@@ -129,6 +130,8 @@ export interface SideSnapshot {
   lastReason?: string;
   lastBy?: "llm" | "rules";
   command?: string;
+  /** The player's stream, when they go live (POST /api/duels/:id/live); null when not streaming. */
+  stream: PublicStream;
 }
 
 export interface DuelSnapshot {
@@ -148,6 +151,8 @@ export interface DuelSnapshot {
   sides: { a: SideSnapshot | null; b: SideSnapshot | null };
   result?: DuelRecord["result"];
   txs: DuelRecord["txs"];
+  /** Open live streams of this duel (GET /api/duels/:id/events) right now. */
+  viewers: number;
 }
 
 export interface RunnerOptions {
@@ -940,6 +945,7 @@ export class Runner {
         lastReason: b.lastReason,
         lastBy: b.lastBy,
         command: this.store.lastCommand(d.id, s)?.text,
+        stream: streamOf(d, s),
       };
     };
     return {
@@ -968,6 +974,7 @@ export class Runner {
       sides: { a: side("a"), b: side("b") },
       result: d.result,
       txs: d.txs,
+      viewers: this.store.viewers(d.id),
     };
   }
 

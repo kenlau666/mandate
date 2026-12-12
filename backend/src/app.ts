@@ -19,6 +19,7 @@ import { AgentService } from "./agent.js";
 import { ATTACKS, type AttackKind, runAttack } from "./attacks.js";
 import { Auth, hashToken } from "./auth.js";
 import { type Chain, ROOT_DIR, settings } from "./config.js";
+import { mountPredictions } from "./predictions.js";
 import { type ArenaService, mountArena } from "./duels.js";
 import { type Keystore, newAgentKey } from "./keystore.js";
 import { agentTurn, draftRules, llmReady } from "./llm.js";
@@ -261,6 +262,9 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore, arenaS
 
   // ------------------------------------------------------------ the arena (v2)
 
+  // Fans' predictions on a duel, held by the on-chain prediction pool. Mounted
+  // first: it refuses a join from anyone who backs a side of that duel.
+  const fans = mountPredictions(app, store, arenaSvc, owner, json, { fetcher: chain.provider, networkId: chain.networkId });
   mountArena(app, store, arenaSvc, owner, json);
 
   // ------------------------------------------------------------ MCP clients
@@ -284,5 +288,5 @@ export function createApp(chain: Chain, store: Store, keystore: Keystore, arenaS
     return json(c, await callTool(svc, store, accountId, name, args));
   });
 
-  return { app, svc, auth };
+  return { app, svc, auth, fans };
 }

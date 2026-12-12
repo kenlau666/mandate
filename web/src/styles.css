@@ -610,3 +610,115 @@ footer { position: relative; }
 .mcp-actions { margin: 12px 0; }
 .mcp-card code { color: var(--gold); font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
 .mcp-card .link { color: var(--mut); }
+
+/* ---- streams: the LIVE NOW board, LIVE badges, GO LIVE and fans' tips */
+.live-now { margin: 8px 0 22px; width: 100%; }
+.live-now .shout-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.live-now .live-count { color: var(--gold); }
+.live-row { cursor: default; }
+.live-row.streamed { border-color: var(--a); box-shadow: 0 0 0 4px var(--ink0), 0 0 0 8px #ff3b5c55; }
+.live-row .take { margin-left: auto; }
+.live-pair { display: inline-flex; align-items: center; gap: 10px; }
+.live-tag { display: inline-flex; align-items: center; gap: 6px; font-family: var(--px); font-size: 8px; padding: 5px 7px; background: var(--a); color: #fff; text-decoration: none; white-space: nowrap; }
+a.live-tag:hover { background: #fff; color: var(--a); }
+.rec { display: inline-block; width: 8px; height: 8px; background: currentColor; border-radius: 50%; animation: blink 1s steps(2) infinite; }
+.viewers { font-family: var(--vt); font-size: 20px; color: var(--mut); white-space: nowrap; }
+
+.fan-zone { margin-top: 16px; }
+.fan-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center; }
+.fan-side { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-height: 40px; }
+.fan-side.corner-b { justify-content: flex-end; }
+.fan-mid { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.live-badge { display: inline-flex; align-items: center; gap: 6px; font-family: var(--px); font-size: 9px; padding: 6px 8px; background: var(--a); color: #fff; box-shadow: 3px 3px 0 var(--ink0); white-space: nowrap; }
+.live-badge.big { font-size: 10px; animation: blink 1.2s steps(2) infinite; }
+.watch-link, .page:not(.classic) .watch-link { font-family: var(--vt); font-size: 20px; color: var(--gold); }
+.page:not(.classic) .btn.tip-btn { font-family: var(--px); font-size: 10px; padding: 8px 10px; border-color: var(--gold); color: var(--gold); }
+.page:not(.classic) .btn.tip-btn.on, .page:not(.classic) .btn.tip-btn:hover:not(:disabled) { background: var(--gold); color: var(--ink0); }
+.tip-box { margin-top: 12px; padding: 14px 16px; background: var(--ink0); border-top: 6px solid var(--gold); box-shadow: 0 0 0 4px var(--ink0); display: flex; flex-direction: column; gap: 12px; }
+.tip-box.corner-a { border-top-color: var(--a); } .tip-box.corner-b { border-top-color: var(--b); }
+.tip-chips { display: flex; gap: 12px; flex-wrap: wrap; }
+.tip-chip { font-family: var(--px); font-size: 11px; padding: 10px 12px; border: 4px solid #fff; background: transparent; color: #fff; cursor: pointer; }
+.tip-chip.on { background: var(--gold); color: var(--ink0); border-color: var(--gold); }
+.tip-chip:disabled { opacity: 0.5; }
+
+.stream-panel { margin-top: 18px; padding: 14px 16px; background: var(--ink0); border-top: 6px solid var(--slot); box-shadow: 0 0 0 4px var(--ink0); display: flex; flex-direction: column; gap: 12px; }
+.stream-panel.on { border-top-color: var(--a); }
+.stream-panel .mic-title { display: flex; align-items: center; gap: 10px; }
+.stream-form { display: flex; gap: 10px; flex-wrap: wrap; }
+.stream-form input { flex: 2 1 260px; }
+.stream-form input.stream-handle { flex: 1 1 140px; }
+.lobby-side .stream-panel { margin-top: 22px; }
+
+.pb.tip { background: linear-gradient(90deg, rgba(255, 210, 63, 0.22), rgba(255, 210, 63, 0)); border-left-color: var(--gold); }
+.pb.tip .pb-ic { background: var(--gold); }
+.pb.tip .pb-what { color: var(--gold); }
+
+/* ---- the OBS overlay (#/overlay/:id): a transparent 1920×1080 browser source */
+html.overlay-mode, html.overlay-mode body { background: transparent !important; overflow: hidden; }
+.ov-fit { position: fixed; inset: 0; overflow: hidden; font-family: var(--vt); color: #fff; }
+.ov-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.ov-note { position: absolute; left: 40px; top: 40px; font-family: var(--px); font-size: 22px; color: var(--gold); text-shadow: 3px 3px 0 var(--ink0); }
+.ov-top { position: absolute; left: 40px; right: 40px; top: 28px; display: grid; grid-template-columns: minmax(0, 1fr) 440px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ov-side { display: flex; align-items: center; gap: 18px; padding: 14px 18px; background: rgba(10, 6, 24, 0.88); border: 6px solid var(--slot); box-shadow: 0 0 0 4px var(--ink0), 8px 8px 0 4px rgba(10, 6, 24, 0.5); }
+.ov-side.corner-a { border-color: var(--a); } .ov-side.corner-b { border-color: var(--b); flex-direction: row-reverse; text-align: right; }
+.ov-side.lead { box-shadow: 0 0 0 4px var(--ink0), 0 0 0 12px #ffd23f88; }
+.ov-side.empty { justify-content: center; min-height: 170px; }
+.ov-bot { flex: none; animation: bob 1.2s steps(2) infinite; }
+.ov-info { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ov-name { font-family: var(--px); font-size: 26px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 3px 3px 0 var(--ink0); }
+.ov-side.corner-a .ov-name { color: var(--a); } .ov-side.corner-b .ov-name { color: var(--b); }
+.ov-score { font-family: var(--px); font-size: 40px; color: #fff; text-shadow: 4px 4px 0 var(--ink0); }
+.ov-score small { font-size: 14px; color: var(--mut); }
+.ov-pnl { font-size: 32px; display: flex; gap: 14px; align-items: center; }
+.ov-side.corner-b .ov-pnl { justify-content: flex-end; }
+.ov-live { font-family: var(--px); font-size: 12px; background: var(--a); color: #fff; padding: 6px 8px; }
+.ov-center { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 10px 16px; background: rgba(10, 6, 24, 0.88); border: 6px solid var(--gold); box-shadow: 0 0 0 4px var(--ink0); }
+.ov-phase { font-family: var(--px); font-size: 14px; color: var(--ink0); background: var(--lime); padding: 6px 10px; text-align: center; }
+.ov-phase.stretch, .ov-phase.closed { background: var(--gold); } .ov-phase.cutoff { background: var(--a); color: #fff; } .ov-phase.grace, .ov-phase.bell, .ov-phase.over { background: #fff; }
+.ov-timer { font-family: var(--px); font-size: 72px; line-height: 1; color: #fff; text-shadow: 5px 5px 0 var(--a), 9px 9px 0 var(--ink0); }
+.ov-timer.final { animation: blink 0.5s steps(2) infinite; }
+.ov-lead { font-family: var(--px); font-size: 16px; color: var(--gold); text-align: center; min-height: 20px; }
+.ov-pot { font-size: 28px; color: var(--mut); }
+.ov-pot b { color: var(--gold); font-weight: 400; }
+.ov-split { position: absolute; left: 520px; right: 520px; top: 330px; padding: 10px 14px; background: rgba(10, 6, 24, 0.88); border: 4px solid #fff; box-shadow: 0 0 0 4px var(--ink0); }
+.ov-split-head { display: flex; justify-content: space-between; gap: 10px; font-size: 24px; margin-bottom: 8px; }
+.ov-split-head .ca { color: var(--a); } .ov-split-head .cb { color: var(--b); }
+.ov-split-title { font-family: var(--px); font-size: 12px; color: var(--gold); align-self: center; }
+.ov-split-bar { display: flex; height: 26px; border: 4px solid var(--ink0); background: var(--ink0); }
+.ov-split-bar i { display: block; height: 100%; transition: width 0.6s steps(6); }
+.ov-split-bar .sa { background: var(--a); } .ov-split-bar .sb { background: var(--b); }
+.ov-feed { position: absolute; left: 40px; bottom: 40px; width: 860px; padding: 14px 18px; background: rgba(10, 6, 24, 0.85); border: 4px solid #fff; box-shadow: 0 0 0 4px var(--ink0); display: flex; flex-direction: column; gap: 6px; }
+.ov-feed-title { font-family: var(--px); font-size: 14px; color: var(--gold); display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.ov-move { font-size: 30px; line-height: 1.1; padding-left: 10px; border-left: 6px solid var(--slot); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: pbIn 0.3s steps(3); }
+.ov-move.corner-a { border-left-color: var(--a); } .ov-move.corner-b { border-left-color: var(--b); }
+.ov-move b { font-family: var(--px); font-weight: 400; font-size: 14px; margin-right: 8px; }
+.ov-move.corner-a b { color: var(--a); } .ov-move.corner-b b { color: var(--b); }
+.ov-move.trade, .ov-move.fill { color: #fff; } .ov-move.decision { color: var(--mut); } .ov-move.skip { color: #ff9aa9; }
+.ov-alert { position: absolute; right: 40px; bottom: 40px; width: 760px; padding: 20px 24px; background: var(--gold); color: var(--ink0); border: 6px solid var(--ink0); box-shadow: 10px 10px 0 var(--a); animation: ovAlert 6s steps(12) forwards; }
+.ov-alert.corner-b { box-shadow: 10px 10px 0 var(--b); }
+.ov-alert-head { font-family: var(--px); font-size: 20px; line-height: 1.3; margin-bottom: 10px; }
+.ov-alert-body { font-size: 40px; line-height: 1.05; overflow-wrap: anywhere; }
+@keyframes ovAlert { 0% { transform: translateX(120%) scale(0.8); opacity: 0; } 8% { transform: translateX(-12px) scale(1.04); opacity: 1; } 12%, 88% { transform: none; opacity: 1; } 100% { transform: translateY(30px); opacity: 0; } }
+
+/* Fan predictions (Predict.tsx) */
+.predict { margin-top: 16px; padding: 14px 16px; background: var(--ink0); border-top: 6px solid var(--gold); display: flex; flex-direction: column; gap: 12px; }
+.predict-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.predict-bar { display: flex; height: 30px; border: 4px solid #fff; overflow: hidden; font-family: var(--px); font-size: 9px; }
+.predict-a, .predict-b { display: flex; align-items: center; padding: 0 8px; white-space: nowrap; overflow: hidden; min-width: 0; transition: width 0.4s; }
+.predict-a { background: var(--a); color: #fff; }
+.predict-b { background: var(--b); color: #fff; justify-content: flex-end; }
+.predict-pick { display: flex; gap: 12px; flex-wrap: wrap; }
+.predict-side { flex: 1; }
+.predict-side.corner-a.on { background: var(--a); }
+.predict-side.corner-b.on { background: var(--b); }
+.predict-notice { font-size: 11px; opacity: 0.7; }
+.predict-notice a { color: inherit; }
+
+/* The players' streams on the duel page (StreamPlayer) */
+.stream-player { margin-top: 16px; background: var(--ink0); border-top: 6px solid var(--gold); }
+.stream-player.corner-a { border-top-color: var(--a); } .stream-player.corner-b { border-top-color: var(--b); }
+.stream-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px; flex-wrap: wrap; }
+.stream-tab { font-family: var(--px); font-size: 10px; padding: 8px 10px; border: 4px solid #fff; background: transparent; color: #fff; cursor: pointer; }
+.stream-tab.on.corner-a { background: var(--a); border-color: var(--a); } .stream-tab.on.corner-b { background: var(--b); border-color: var(--b); }
+.stream-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.stream-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

@@ -2,7 +2,7 @@
 // (fetcher, registry), plus signing, submitting and the house wallet's inputs.
 // Real or fake (ARENA_FAKE=1); everything else in the app goes through here.
 
-import { type IFetcher, type MeshWallet, type TxInput, resolveTxHash } from "@meshsdk/core";
+import { type IFetcher, MeshTxBuilder, type MeshWallet, type TxInput, deserializeAddress, resolveTxHash } from "@meshsdk/core";
 import { PREPROD_POOLS, pickCollateral, type PoolInfo } from "bot-brawl-off-chain";
 
 import { FAKE_REGISTRY, FakeArena, type FakeOptions, fakeSign, fakeTxHash, isFakeTx } from "./arena-fake.js";
@@ -42,6 +42,12 @@ export interface Arena {
   buildSettle(p: { duel: DuelView; collateral: WalletInput }): Promise<Built & { preview: SettlePreview }>;
   buildCancel(p: { duel: DuelView; wallet: WalletInput }): Promise<Built>;
   buildClaim(p: { address: string; preimage: { duelId: string; side: Side; payout: string; claimAfter: number }; collateral: WalletInput }): Promise<Built>;
+  /**
+   * A fan's tip: a plain payment of `lovelace` from the fan's wallet to `to`,
+   * with `msg` as CIP-20 metadata (label 674, each line at most 64 bytes).
+   * Not an arena tx: only the fan's wallet signs it.
+   */
+  buildTip(p: { wallet: WalletInput; to: string; lovelace: bigint; msg: string[] }): Promise<Built>;
   checkTrade(duel: DuelView, side: Side, orders: OrderIntent[], quotes?: bigint[]): string[];
   /** Pass `prices` (readPrices): without them tokens count as 0. */
   previewSettle(duel: DuelView, prices?: PoolPrice[]): SettlePreview;
@@ -97,6 +103,7 @@ export function fakeArena(chain: Chain, opts: FakeOptions = {}): Arena {
     fake,
     ...bind(fake.lib(), chain.provider, FAKE_REGISTRY, fake.now),
     canGather: () => fake.gather,
+    buildTip: async (p) => fake.buildTip(p),
     async sign(txHex, signers, keys) {
       let tx = txHex;
       for (const k of keys) if (signers.includes(k.pkh)) tx = fakeSign(tx, k.pkh);
@@ -116,6 +123,16 @@ export function realArena(chain: Chain): Arena {
   return {
     mode: "real",
     ...bind(realLib, provider, REAL_REGISTRY, Date.now),
+    async buildTip({ wallet, to, lovelace, msg }) {
+      if (!wallet.utxos.length) throw new Error("Your wallet sent no UTxOs to pay the tip from");
+      const txHex = await new MeshTxBuilder({ fetcher: provider, network: chain.network })
+        .txOut(to, [{ unit: "lovelace", quantity: lovelace.toString() }])
+        .metadataValue(674, { msg })
+        .changeAddress(wallet.changeAddress)
+        .selectUtxosFrom(wallet.utxos)
+        .complete();
+      return { txHex, signers: [deserializeAddress(wallet.changeAddress).pubKeyHash] };
+    },
     async sign(txHex, signers, keys) {
       if (isFakeTx(txHex)) throw new Error("A fake arena tx reached the real arena");
       let tx = txHex;

@@ -11,8 +11,9 @@ import { ARENA_TOOL_SPECS, callArenaTool, commandBot } from "./arena-tools.js";
 import { hashToken } from "./auth.js";
 import { settings } from "./config.js";
 import { STYLES, type Style, clampDraft, draftPlaybook } from "./playbook.js";
-import type { House, Runner } from "./runner.js";
+import { type House, type Runner, fmtAda } from "./runner.js";
 import type { DuelRecord, DuelSide, Playbook, Store } from "./store.js";
+import { TIP_MAX_ADA, TIP_MIN_ADA, checkStreamUrl, cip20Lines, cleanHandle, cleanTipMessage, isStreamed, streamOf } from "./streams.js";
 
 export interface ArenaService {
   arena: Arena;
@@ -35,16 +36,23 @@ function brief(d: DuelRecord) {
     stake: d.stake,
     lengthMs: d.lengthMs,
     bell: d.bell,
-    a: { agentName: d.a.agentName, ownerPkh: d.a.ownerPkh },
-    b: d.b ? { agentName: d.b.agentName, ownerPkh: d.b.ownerPkh } : null,
+    a: { agentName: d.a.agentName, ownerPkh: d.a.ownerPkh, stream: streamOf(d, "a") },
+    b: d.b ? { agentName: d.b.agentName, ownerPkh: d.b.ownerPkh, stream: streamOf(d, "b") } : null,
     result: d.result,
   };
 }
+
+/** Duels a stream can be switched on for, and tipped in. */
+const STREAMABLE: DuelRecord["state"][] = ["signing", "lobby", "live", "frozen"];
+const TIPPABLE: DuelRecord["state"][] = ["lobby", "live", "frozen", "settling", "settled"];
+const shortAddr = (a: string) => (a.length > 20 ? `${a.slice(0, 12)}…${a.slice(-4)}` : a);
 
 export function mountArena(app: Hono, store: Store, svc: ArenaService | undefined, me: (c: Context) => Me | undefined, json: Json) {
   const need = (c: Context) => (svc ? undefined : json(c, { error: "The arena is not available on this server (set ARENA_FAKE=1, or wait for the real arena)." }, 503));
   /** Unsigned txs handed out, by tx id: who may submit them, and whether the house co-signs. */
   const issued = new Map<string, { duelId: string; step: "open" | "join"; pkh: string; signers: string[] }>();
+  /** Unsigned tips handed out, by tx id: the fan who may submit it and what it pays. The server never signs one. */
+  const tipsIssued = new Map<string, { duelId: string; side: "a" | "b"; pkh: string; who: string; lovelace: bigint; message: string }>();
 
   // ------------------------------------------------------------ agents
 
@@ -280,19 +288,142 @@ export function mountArena(app: Hono, store: Store, svc: ArenaService | undefine
     if (!d) return json(c, { error: "No such duel" }, 404);
     return streamSSE(c, async (stream) => {
       let open = true;
+      store.watch(d.id, 1);
       const off = store.onDuel((msg) => {
         if (msg.duelId === d.id && open) void stream.writeSSE({ event: msg.event, data: JSON.stringify(msg.data, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) });
       });
-      stream.onAbort(() => {
+      const close = () => {
+        if (!open) return;
         open = false;
         off();
-      });
-      if (svc) await stream.writeSSE({ event: "snapshot", data: JSON.stringify(svc.runner.snapshot(store.duel(d.id) ?? d)) });
-      while (open) {
-        await stream.writeSSE({ event: "ping", data: String(Date.now()) });
-        await stream.sleep(15_000);
+        store.watch(d.id, -1);
+      };
+      stream.onAbort(close);
+      try {
+        if (svc) await stream.writeSSE({ event: "snapshot", data: JSON.stringify(svc.runner.snapshot(store.duel(d.id) ?? d)) });
+        while (open) {
+          await stream.writeSSE({ event: "ping", data: String(Date.now()) });
+          await stream.sleep(15_000);
+        }
+      } finally {
+        close();
       }
     });
+  });
+
+  // ------------------------------------------------------------ streams and tips
+
+  /** Public: duels being fought now (live or at the bell), streamed ones first. */
+  app.get("/api/live", (c) => {
+    const list = store
+      .duels()
+      .filter((d) => (d.state === "live" || d.state === "frozen") && d.b && (!svc || d.mode === svc.arena.mode))
+      .map((d) => ({ d, streamed: isStreamed(d), viewers: store.viewers(d.id) }))
+      .sort((x, y) => Number(y.streamed) - Number(x.streamed) || y.viewers - x.viewers || (x.d.bell ?? 0) - (y.d.bell ?? 0))
+      .slice(0, 50)
+      .map(({ d, streamed, viewers }) => {
+        const side = (s: "a" | "b") => {
+          const r = d[s]!;
+          return { agentName: r.agentName, ownerPkh: r.ownerPkh, style: store.playbook(r.agentId)?.style ?? "steady", stream: streamOf(d, s) };
+        };
+        return { id: d.id, state: d.state, stake: d.stake, lengthMs: d.lengthMs, bell: d.bell, streamed, viewers, a: side("a"), b: side("b") };
+      });
+    return json(c, list);
+  });
+
+  /** A duel's player marks their side as streamed (or not), with an optional stream link and handle. */
+  app.post("/api/duels/:id/live", async (c) => {
+    const m = me(c);
+    if (!m) return json(c, { error: "Sign in first" }, 401);
+    const d = store.duel(c.req.param("id"));
+    if (!d) return json(c, { error: "No such duel" }, 404);
+    const side = d.a.ownerPkh === m.pkh ? "a" : d.b?.ownerPkh === m.pkh ? "b" : undefined;
+    if (!side) return json(c, { error: "Only a player of this duel can stream it" }, 403);
+    const body = await c.req.json<{ streamUrl?: unknown; handle?: unknown; live?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    if (typeof body.live !== "boolean") return json(c, { error: "Say live: true or false" }, 400);
+    const url = checkStreamUrl(body.streamUrl);
+    if (!url.ok) return json(c, { error: url.error }, 400);
+    const handle = cleanHandle(body.handle);
+    if (!handle.ok) return json(c, { error: handle.error }, 400);
+    if (body.live && !STREAMABLE.includes(d.state)) return json(c, { error: "This duel is over: nothing to stream" }, 409);
+    const was = d.streams?.[side]?.live ?? false;
+    const fresh = store.updateDuel(d.id, (x) => {
+      x.streams ??= {};
+      x.streams[side] = { live: body.live as boolean, url: url.value, handle: handle.value, at: Date.now() };
+    })!;
+    if (body.live !== was) {
+      const who = handle.value ?? `${d[side]!.agentName}'s player`;
+      store.addDuelEvent({ duelId: d.id, side, kind: "info", title: body.live ? `${who} is streaming this fight live` : `${who} ended the stream` });
+    }
+    if (svc) store.emitDuel(d.id, "snapshot", svc.runner.snapshot(fresh));
+    return json(c, { side, stream: streamOf(fresh, side) });
+  });
+
+  /** A fan tips a side's player: an unsigned plain payment from the fan's wallet, with the message as CIP-20 metadata. */
+  app.post("/api/duels/:id/tip", async (c) => {
+    const no = need(c);
+    if (no) return no;
+    const m = me(c);
+    if (!m) return json(c, { error: "Sign in first" }, 401);
+    const d = store.duel(c.req.param("id"));
+    if (!d) return json(c, { error: "No such duel" }, 404);
+    const body = await c.req
+      .json<{ side?: unknown; amountAda?: unknown; message?: unknown; handle?: unknown; wallet?: WalletInput }>()
+      .catch(() => ({}) as Record<string, unknown>);
+    const side = body.side === "a" || body.side === "b" ? body.side : undefined;
+    if (!side) return json(c, { error: "Pick a side to tip: a or b" }, 400);
+    const player = d[side];
+    if (!player || !TIPPABLE.includes(d.state)) return json(c, { error: "That side is not in the ring" }, 409);
+    if (player.ownerPkh === m.pkh) return json(c, { error: "You can't tip yourself: fans tip the players they support" }, 400);
+    const amount = Number(body.amountAda);
+    if (!Number.isFinite(amount) || amount < TIP_MIN_ADA || amount > TIP_MAX_ADA)
+      return json(c, { error: `A tip is ${TIP_MIN_ADA} to ${TIP_MAX_ADA} tADA` }, 400);
+    const lovelace = BigInt(Math.round(amount * 1e6));
+    const message = cleanTipMessage(body.message);
+    if (!message.ok) return json(c, { error: message.error }, 400);
+    const handle = cleanHandle(body.handle);
+    if (!handle.ok) return json(c, { error: handle.error }, 400);
+    const { arena } = svc!;
+    let built;
+    try {
+      const msg = cip20Lines(`Bot Brawl tip for ${player.agentName}`, ...(message.value ? [message.value] : []));
+      built = await arena.buildTip({ wallet: walletOf(body.wallet as WalletInput | undefined, m), to: player.ownerAddress, lovelace, msg });
+    } catch (e) {
+      return json(c, { error: `Could not build the tip: ${errText(e)}` }, 400);
+    }
+    const notYours = playerOnly(built.signers);
+    if (notYours) return json(c, { error: notYours }, 400);
+    if (tipsIssued.size > 2000) tipsIssued.delete(tipsIssued.keys().next().value!);
+    tipsIssued.set(arena.txId(built.txHex), { duelId: d.id, side, pkh: m.pkh, who: handle.value ?? shortAddr(m.address), lovelace, message: message.value });
+    return json(c, { txHex: built.txHex, signers: built.signers, mode: arena.mode });
+  });
+
+  /** The fan's signed tip. Only a tip this server built for this fan, and the server adds no signature. */
+  app.post("/api/duels/:id/tip/submit", async (c) => {
+    const no = need(c);
+    if (no) return no;
+    const m = me(c);
+    if (!m) return json(c, { error: "Sign in first" }, 401);
+    const { txHex } = await c.req.json<{ txHex: string }>().catch(() => ({ txHex: "" }));
+    const { arena } = svc!;
+    let id: string;
+    try {
+      id = arena.txId(String(txHex ?? ""));
+    } catch {
+      return json(c, { error: "That is not a transaction" }, 400);
+    }
+    const it = tipsIssued.get(id);
+    if (!it || it.duelId !== c.req.param("id") || it.pkh !== m.pkh) return json(c, { error: "This server did not build that tip for you" }, 400);
+    let hash: string;
+    try {
+      hash = await arena.submit(txHex);
+    } catch (e) {
+      return json(c, { error: `The chain refused it: ${errText(e)}` }, 409);
+    }
+    tipsIssued.delete(id);
+    const title = `${it.who} tipped ${fmtAda(it.lovelace)} tADA${it.message ? `: "${it.message}"` : ""}`;
+    const event = store.addDuelEvent({ duelId: it.duelId, side: it.side, kind: "tip", title, txHash: hash });
+    return json(c, { txHash: hash, event });
   });
 
   /** A player steers their own bot. */

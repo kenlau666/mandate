@@ -104,7 +104,7 @@ interface FakeDuel {
 }
 
 interface FakeTx {
-  kind: "open" | "join" | "trade" | "merge" | "gather" | "settle" | "cancel" | "claim";
+  kind: "open" | "join" | "trade" | "merge" | "gather" | "settle" | "cancel" | "claim" | "tip";
   nonce: string;
   body: any;
   signers: string[];
@@ -179,6 +179,8 @@ export class FakeArena {
   private drift = 0;
   private driftUntil = 0;
   private counter = 0;
+  /** Tips that landed: plain payments outside the arena. */
+  readonly tips: { to: string; lovelace: bigint; msg: string[]; at: number }[] = [];
 
   constructor(opts: FakeOptions = {}) {
     this.now = opts.now ?? Date.now;
@@ -461,6 +463,10 @@ export class FakeArena {
         this.spend(d.ref);
         return;
       }
+      case "tip":
+        // A plain payment from the fan's wallet: only its signature (checked in submit) and a sane amount.
+        if (b.lovelace < ADA) throw new ArenaError("E_TIP", "a tip is at least 1 ADA");
+        return;
       case "claim": {
         const d = this.duelOf(b.duelId);
         if (d.status !== "settled" && d.status !== "cancelled") throw new ArenaError("E_STATUS", "the duel is not over");
@@ -596,6 +602,9 @@ export class FakeArena {
         d.status = "cancelled";
         return;
       }
+      case "tip":
+        this.tips.push({ to: b.to, lovelace: b.lovelace, msg: b.msg, at: now });
+        return;
       case "claim": {
         const d = this.duelOf(b.duelId);
         const bot = this.botOf(d, b.side);
@@ -642,6 +651,14 @@ export class FakeArena {
   confirmed(hash: string) {
     this.advance();
     return this.landed.has(hash);
+  }
+
+  /** A fan's tip: a plain payment from their wallet to a player, with a CIP-20 message. The fan's key signs it. */
+  buildTip(p: { wallet: WalletInput; to: string; lovelace: bigint; msg: string[] }): Built {
+    this.advance();
+    const from = pkhOf(p.wallet.changeAddress);
+    if (!from) throw new ArenaError("E_TIP", "the wallet's address has no key");
+    return this.built("tip", { to: p.to, lovelace: p.lovelace, msg: p.msg }, [from]);
   }
 
   // ------------------------------------------------------------ the module's functions

@@ -10,6 +10,8 @@ import { CORNER, type Mood, Robot } from "./Robot";
 import { music } from "./music";
 import { say } from "./audio";
 import { sfx, useAudioStatus } from "./sfx";
+import { PredictPanel } from "./Predict";
+import { FanBar, StreamPanel, StreamPlayer } from "./Stream";
 
 const COMMANDS = [
   { text: "Sell everything", label: "DUMP IT!", icon: "A", tone: "red" },
@@ -114,7 +116,7 @@ export function DuelPage(p: { id: string; player: Player | null; me: { pkh: stri
   return (
     <>
       {arrivalBanner}
-      <Arena snap={snap} events={events} mySide={mySide} offset={offset} live={live} go={p.go} />
+      <Arena snap={snap} events={events} mySide={mySide} offset={offset} live={live} go={p.go} player={p.player} me={p.me} />
     </>
   );
 }
@@ -187,6 +189,7 @@ function Lobby(p: { snap: DuelSnapshot; mySide: Side | null; player: Player | nu
               </p>
             </>
           )}
+          {p.mySide === "a" && <StreamPanel id={s.id} corner="a" stream={a.stream} />}
         </div>
       </section>
     );
@@ -285,7 +288,16 @@ const mmss = (ms: number) => {
 /** "grace": after the bell, bots may cancel and merge; "bell": the grace is over and the settle is due. */
 type Phase = "open" | "stretch" | "cutoff" | "grace" | "bell" | "over";
 
-function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null; offset: number; live: boolean; go: (h: string) => void }) {
+function Arena(p: {
+  snap: DuelSnapshot;
+  events: DuelEvent[];
+  mySide: Side | null;
+  offset: number;
+  live: boolean;
+  go: (h: string) => void;
+  player: Player | null;
+  me: { pkh: string } | null;
+}) {
   const s = p.snap;
   const now = useNow(p.offset);
   const bell = s.bell ?? now;
@@ -361,6 +373,11 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
       } else if (e.kind === "merge") {
         f.float("MERGED", "cyan");
         sfx.merge();
+      } else if (e.kind === "tip") {
+        const m = /tipped ([\d.,]+) tADA/.exec(e.title);
+        f.burst("coins");
+        f.float(m ? `+${m[1]} tADA TIP!` : "TIP!", "gold");
+        sfx.coin();
       } else if (e.kind === "error") {
         flash(side, "hit");
       }
@@ -479,8 +496,13 @@ function Arena(p: { snap: DuelSnapshot; events: DuelEvent[]; mySide: Side | null
         <Fighter snap={s} side="b" mood={moodOf("b")} fx={fx.b} mine={p.mySide === "b"} shout={shout?.side === "b" ? shout.text : undefined} phase={phase} />
       </div>
 
+      <StreamPlayer snap={s} />
+      <FanBar snap={s} mySide={p.mySide} player={p.player} me={p.me} />
+      <PredictPanel snap={s} mySide={p.mySide} player={p.player} me={p.me} />
+
       {over && <Result snap={s} mySide={p.mySide} go={p.go} />}
       {p.mySide && !over && phase !== "bell" && phase !== "grace" && <CornerMic id={s.id} side={s.sides[p.mySide]!} corner={p.mySide} />}
+      {p.mySide && !over && <StreamPanel id={s.id} corner={p.mySide} stream={s.sides[p.mySide]?.stream} />}
       <PlayByPlay events={p.events} snap={s} />
     </section>
   );
@@ -769,6 +791,7 @@ const KIND: Record<DuelEvent["kind"], { icon: string; label: string }> = {
   claim: { icon: "🎁", label: "CLAIM" },
   info: { icon: "🔔", label: "RING" },
   error: { icon: "💢", label: "OOPS" },
+  tip: { icon: "💰", label: "TIP" },
 };
 
 function PlayByPlay({ events, snap }: { events: DuelEvent[]; snap: DuelSnapshot }) {
@@ -783,7 +806,7 @@ function PlayByPlay({ events, snap }: { events: DuelEvent[]; snap: DuelSnapshot 
         {list.map((e) => (
           <li key={e.id} className={`pb ${e.kind} ${e.side ? `corner-${e.side}` : "ring"}`}>
             <span className="pb-ic">{KIND[e.kind].label}</span>
-            <span className="pb-who">{e.kind === "command" ? `${name(e.side)}'S CORNER` : name(e.side)}</span>
+            <span className="pb-who">{e.kind === "command" ? `${name(e.side)}'S CORNER` : e.kind === "tip" ? `${name(e.side)}'S FANS` : name(e.side)}</span>
             <span className="pb-what">
               {e.kind === "decision" || e.kind === "command" ? <i>“{e.title}”</i> : e.title}
               {e.kind === "decision" && e.detail && <small> {e.detail}</small>}

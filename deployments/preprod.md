@@ -134,6 +134,47 @@ The runner now checks the window again once the model answers, and places
 nothing after it (`backend/src/runner.ts`, test "places no order the model
 chose after the order window shut while it thought").
 
+## Fans' prediction pool (12 Dec 2026)
+
+`prediction_pool` (`on-chain/validators/brawl/prediction_pool.ak`, spec
+[predictions.md](../spec/predictions.md)) keeps each duel's predictions in one
+book: a stake registers only by spending the book (the fan pays and signs,
+the house co-signs), and one payout must spend the book and every stake it
+counted, paying each fan their share. It is parameterised by the house key, so
+each backend has its own pool, and needs no reference script or registration.
+Run from `off-chain/scripts/predictions-preprod.ts full`, with the arena house
+as the oracle: pool `addr_test1wpa8nn4s7q9vpk900ck0daguv097808w78649gtw6mnnhucm2ep6p`
+(the live backend's own pool is in the README). Test ADA; elsewhere subject to
+the laws of each fan's jurisdiction.
+
+| the oracle opens a book (duel `d0d0…`, closes in 30 min, refunds after 2 h) | [`67f628bf…`](https://preprod.cardanoscan.io/transaction/67f628bf5ac4598a58f9b5413fe2efcaf964c2fcd17c3f5b40578617c8c86303) |
+| stake 1: fan 0 (account 0) backs A with 2 tADA; the house co-signs | [`5c366651…`](https://preprod.cardanoscan.io/transaction/5c366651bc4b33369ff30e17c053c379bd996a9e4d18f8015b93db2a5243ede4) |
+| stake 2: fan 0, A, 2 tADA | [`bf9d69ff…`](https://preprod.cardanoscan.io/transaction/bf9d69fff765ebc23fe28ace21059004621523436282309fe16589e8d62743ab) |
+| stake 3: fan 0, A, 2 tADA | [`396d7e9d…`](https://preprod.cardanoscan.io/transaction/396d7e9dc462977093700ebbc5038e403a7578b4513f4a0dedf3ce1ce8725a72) |
+| stake 4: fan 1 (account 1) backs B with 3 tADA | [`b70cd5ef…`](https://preprod.cardanoscan.io/transaction/b70cd5efe378c17f099530484adea27bbf2394906cb104e9433a7f4bf859fa20) |
+| stake 5: fan 1, B, 3 tADA | [`985125de…`](https://preprod.cardanoscan.io/transaction/985125de3900af391161e8a9fe89dd3dcb4c475ebd532328ec63a0a99070babe) |
+| stake 6: fan 0, A, 2 tADA | [`11bea4cb…`](https://preprod.cardanoscan.io/transaction/11bea4cb55c2ace12612afa32b11dac079fa6abbc074ce74375c38ac4a3a26cd) |
+| stake 7: fan 0, A, 2 tADA | [`df2d3bd5…`](https://preprod.cardanoscan.io/transaction/df2d3bd513a5f9a2bf6bccf25f72ec1c4c1b61beadf0ecf44eac01a18689845b) |
+| stake 8: fan 0, A, 2 tADA | [`205e86b4…`](https://preprod.cardanoscan.io/transaction/205e86b4ef975f39505e1d268881b3bf42910a42aa8f90322ec3005f1ee7b49b) |
+| stake 9: fan 1, B, 3 tADA | [`19da17ed…`](https://preprod.cardanoscan.io/transaction/19da17edfb5774eb861ca941c1f1f58940834ed384a5bb8a5f3564e883305e70) |
+| stake 10: fan 1, B, 3 tADA (the book is full: A 12, B 12) | [`637ac080…`](https://preprod.cardanoscan.io/transaction/637ac0806d41ea2550bb62c674c21d2e99c3df59bb6d67671f906508d3f8e8a6) |
+| the oracle pays out "A won": one tx spends the book and all 10 stakes, burns 11 tokens, and pays fan 0 the whole 24 tADA pot | [`e0caf715…`](https://preprod.cardanoscan.io/transaction/e0caf71519241a0e15cb7553777c52bd360f6a4292098e1e16a721e1f61afce0) |
+
+The 10-stake payout, the most a book takes, used 5.77M memory and 2.33B steps
+over its 12 redeemers, 6,575 bytes, fee 0.95 tADA: well within preprod's
+per-tx limits. The script's refusals (E_SIGNER, E_CLOSED, E_FULL, E_STAKES,
+E_PAYOUT, E_EARLY, E_LATE, E_FOREIGN, E_MINT…) are its 43 tests in
+`prediction_pool.test.ak`.
+
+The first design, `bet_pool` (one UTxO per stake, no book), ran here earlier
+the same day: pool `addr_test1wqaa8v477ehwgxzhd3a028tg7y3pk8j86pdjf3hkmxzfsqqd4sp3f`,
+stakes [`4efa8088…`](https://preprod.cardanoscan.io/transaction/4efa80886d9532c58e9e7da3285f857007a73f13befe6722097519b6f6de7340)
+and [`b5aa877a…`](https://preprod.cardanoscan.io/transaction/b5aa877a95a07558724ea4bc118f5b14c2cdef38cd8960b575732c5d0ff3168c),
+payout [`d681fb69…`](https://preprod.cardanoscan.io/transaction/d681fb695814841188821edd61ae7a7bab22c7fac3ddb0d0fb226351526dd9ea),
+refund [`e1370d12…`](https://preprod.cardanoscan.io/transaction/e1370d1280125aad1395e54028a28dff72feeef3c7b7dd462a2110cc5dab54c5).
+An audit found its house could pay out a subset of the stakes, and a payout
+of more than 13 stakes ran out of budget; the book design replaces it.
+
 ## Arena v2 (11 Dec 2026, retired)
 
 One core script holds every duel and every bot; four rule scripts plug in by

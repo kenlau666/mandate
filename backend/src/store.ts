@@ -103,6 +103,26 @@ export interface DuelResult {
   tokensB?: string;
 }
 
+/** A player streaming their side of a duel (Twitch, YouTube or Kick), set at POST /api/duels/:id/live. */
+export interface DuelStream {
+  live: boolean;
+  /** An https:// link on twitch.tv, youtube.com, youtu.be or kick.com. */
+  url?: string;
+  /** The streamer's display name, at most 24 characters. */
+  handle?: string;
+  /** When it was last switched on or off. */
+  at: number;
+}
+
+export interface PredictionsResult {
+  winner: "a" | "b" | "void";
+  txHash?: string;
+  at: number;
+  totalA: string;
+  totalB: string;
+  paid: [string, string][];
+}
+
 export interface DuelRecord {
   id: string;
   mode: "fake" | "real";
@@ -120,6 +140,12 @@ export interface DuelRecord {
   botAddresses: Partial<Record<"a" | "b", string>>;
   claimAfter: Partial<Record<"a" | "b", number>>;
   result?: DuelResult;
+  /** Streamed sides. Optional: older store files have none. */
+  streams?: Partial<Record<"a" | "b", DuelStream>>;
+  /** The fans' predictions, once paid out (or returned): who won, the payout tx, the totals and each fan's share, lovelace as strings. */
+  predictions?: PredictionsResult;
+  /** The house's txs for the duel's book, kept so a restart or a stale read neither opens a second book nor loses a payout. */
+  predictionTxs?: { open?: { hash: string; at: number }; payouts?: { hash: string; at: number; result: PredictionsResult }[] };
   updatedAt: number;
 }
 
@@ -128,7 +154,7 @@ export interface DuelEvent {
   duelId: string;
   at: number;
   side?: "a" | "b";
-  kind: "decision" | "trade" | "skip" | "fill" | "merge" | "command" | "settle" | "cancel" | "claim" | "info" | "error";
+  kind: "decision" | "trade" | "skip" | "fill" | "merge" | "command" | "settle" | "cancel" | "claim" | "info" | "error" | "tip";
   title: string;
   detail?: string;
   txHash?: string;
@@ -174,6 +200,8 @@ export class Store {
   private file: string;
   private listeners = new Set<(e: FeedEvent) => void>();
   private duelListeners = new Set<(e: { duelId: string; event: string; data: unknown }) => void>();
+  /** Open live streams (SSE) per duel: the viewer count. Not stored. */
+  private watching = new Map<string, number>();
 
   constructor(dir: string) {
     mkdirSync(dir, { recursive: true });
@@ -347,6 +375,17 @@ export class Store {
   }
   lastCommand(duelId: string, side: "a" | "b") {
     return this.data.commands[`${duelId}:${side}`]?.at(-1);
+  }
+
+  /** A viewer opened (+1) or closed (-1) a duel's live stream. */
+  watch(duelId: string, delta: 1 | -1) {
+    const n = Math.max(0, (this.watching.get(duelId) ?? 0) + delta);
+    if (n) this.watching.set(duelId, n);
+    else this.watching.delete(duelId);
+    return n;
+  }
+  viewers(duelId: string) {
+    return this.watching.get(duelId) ?? 0;
   }
 
   /** Live duel messages (snapshots, feed events) for SSE. Not stored. */

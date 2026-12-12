@@ -16,8 +16,10 @@
  * Keys: the players and agents are accounts of the public preprod test phrase
  * "summer" ×24 (test money only): A = 0, B = 1, the fee address = 2, A's agent
  * = 3, B's agent = 4. The house is a private phrase, ARENA_HOUSE_MNEMONIC in
- * the root .env.local (v1 and v2 used account 5 of the public phrase, so anyone
- * could spend their reference scripts). Reads DEMETER_API_KEY from there too. The registry goes
+ * the root .env.local, needed only to deploy (v1 and v2 used account 5 of the
+ * public phrase, so anyone could spend their reference scripts). The duel
+ * phases need no house: collateral and the settle's fee come from the house
+ * when its phrase is set, else from account 5. Reads DEMETER_API_KEY too. The registry goes
  * to .arena-preprod.json and the duel to .arena-duel.json (both gitignored).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -60,11 +62,15 @@ const W = {
   // The house owns the arena's reference scripts and is the only key that may
   // unregister its rules: a private phrase (ARENA_HOUSE_MNEMONIC, root
   // .env.local), never the public test phrase. v1 and v2 used account 5 of it.
-  house: () => {
+  house: async () => {
     const words = (process.env.ARENA_HOUSE_MNEMONIC ?? "").trim().split(/\s+/).filter(Boolean);
     if (words.length < 12) throw new Error("Set ARENA_HOUSE_MNEMONIC (a private phrase) in the root .env.local");
     return wallet(0, words);
   },
+  // Collateral for the agents' trades and the settle's fee: any wallet will do
+  // (anyone may settle). The house when its phrase is set, else account 5 of
+  // the public phrase, so anyone can run a duel against the deployed arena.
+  payer: () => ((process.env.ARENA_HOUSE_MNEMONIC ?? "").trim() ? W.house() : wallet(5)),
 };
 
 const utxosOf = (who: Who) => provider.fetchAddressUTxOs(who.address);
@@ -136,7 +142,8 @@ async function duelNow() {
 
 async function balances() {
   for (const [name, f] of Object.entries(W)) {
-    const who = await f();
+    const who = await f().catch(() => undefined);
+    if (!who) continue; // the house, without its private phrase
     const us = await utxosOf(who);
     const ada = us.reduce((s, u) => s + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? 0), 0n);
     console.log(`${name.padEnd(7)} ${who.address.slice(0, 24)}… ${Number(ada) / 1e6} ADA in ${us.length} UTxOs`);
@@ -229,7 +236,7 @@ async function join() {
 }
 
 async function trade(step: string, side: arena.Side, agent: Who, orders: arena.OrderIntent[], expectRefusal = false) {
-  const house = await W.house();
+  const house = await W.payer();
   const { d, view } = await duelNow();
   const pre = arena.checkTrade(view, side, orders, Date.now());
   if (pre.length && !expectRefusal) throw new Error(`pre-flight: ${pre.join(", ")}`);
@@ -281,7 +288,7 @@ async function attack() {
 }
 
 async function merge() {
-  const house = await W.house();
+  const house = await W.payer();
   const agent = await agentOf(SIDE);
   const { d, view } = await duelNow();
   const built = await arena.buildMerge({
@@ -307,7 +314,7 @@ async function sell() {
 }
 
 async function settle() {
-  const house = await W.house();
+  const house = await W.payer();
   const { d, view } = await duelNow();
   const built = await arena.buildSettle({ fetcher: provider, reg: registry(), duel: view, collateral: await walletInput(house), now: Date.now() });
   const s = built.preview;
@@ -317,7 +324,7 @@ async function settle() {
 }
 
 async function claim() {
-  const [A, house] = [await W.a(), await W.house()];
+  const [A, house] = [await W.a(), await W.payer()];
   const d = loadDuel();
   const reg = registry();
   const v = reg.versions.find((x) => x.version === reg.current)!;

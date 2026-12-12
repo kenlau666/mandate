@@ -4,3 +4,4 @@
 # arena-preprod.ts run state (registry, duels)
 .arena-*.json
 .arena-*.json.players
+.predictions-preprod.json
