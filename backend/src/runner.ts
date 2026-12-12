@@ -671,6 +671,14 @@ export class Runner {
     this.duelMem(d.id).lastView = view;
     const fresh = view.bots[side]!;
     const t = view.terms;
+    // The model can take long enough for the order window to shut meanwhile:
+    // an order placed now could not fill before the bell (batchers skip one
+    // that close to its expiry), so it would only cost fees.
+    const after = this.phase(view, this.arena.now());
+    if ((move.action === "buy" || move.action === "sell") && after !== "open" && after !== "stretch") {
+      this.event({ duelId: d.id, side, kind: "skip", title: "Orders closed while I was thinking: not placing it", code: "E_CLOSED" });
+      return;
+    }
     if (move.action === "cancel") {
       if (!fresh.orders.length) return;
       await this.act(d, side, rec, wallet, "trade", `Cancelled ${fresh.orders.length} order(s)`, (collateral) =>

@@ -69,7 +69,7 @@ async function rig(
     }
   };
 
-  return { app, store, arena, runner, house, alice, bob, tick, now: () => t };
+  return { app, store, arena, runner, house, alice, bob, tick, now: () => t, jump: (ms: number) => void (t += ms) };
 }
 
 describe("fake arena", () => {
@@ -376,6 +376,36 @@ describe.each([
     expect(orders.length).toBeGreaterThan(0);
     expect(orders.every((e: any) => e.at < closesAt)).toBe(true);
     expect(events.filter((e: any) => e.side === "a" && /^Orders closed/.test(e.title)).length).toBe(1);
+  }, 60_000);
+
+  it("places no order the model chose after the order window shut while it thought", async () => {
+    // Orders close a minute into a 4-minute round; the model's first answer takes 70 s.
+    let jump: (ms: number) => void = () => undefined;
+    let asked = 0;
+    const r = await rig(
+      [3000, 3000],
+      async (ctx) => {
+        if (ctx.agentName !== "Alpha") return { action: "hold", pct: 0, reason: "Waiting.", by: "rules" };
+        asked++;
+        jump(70_000);
+        return { action: "buy", pct: 50, reason: "Buying.", by: "rules" };
+      },
+      3 * 60_000,
+    );
+    jump = r.jump;
+    const { app, alice, bob, tick } = r;
+    const alpha = await alice.call("POST", "/api/agents", { name: "Alpha", words: "x", playbook: "Buy.", style: "momentum", aggression: 3 });
+    const beta = await bob.call("POST", "/api/agents", { name: "Beta", words: "x", playbook: "Hold.", style: "steady", aggression: 1 });
+    const open = await alice.call("POST", "/api/duels", { agentId: alpha.id, wallet: { utxos: [], changeAddress: alice.address } });
+    await alice.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(open.txHex, alice.pkh) });
+    await tick(2000);
+    const join = await bob.call("POST", `/api/duels/${open.duelId}/join`, { agentId: beta.id, wallet: { utxos: [], changeAddress: bob.address } });
+    await bob.call("POST", `/api/duels/${open.duelId}/submit`, { txHex: fakeSign(join.txHex, bob.pkh) });
+    await tick(20_000);
+    const { events } = await (await app.request(`/api/duels/${open.duelId}`)).json();
+    expect(asked).toBe(1);
+    expect(events.filter((e: any) => e.side === "a" && /^(Buy|Sell) order/.test(e.title))).toEqual([]);
+    expect(events.some((e: any) => e.side === "a" && e.code === "E_CLOSED")).toBe(true);
   }, 60_000);
 
   it("lists an open duel on the public board until someone takes it", async () => {

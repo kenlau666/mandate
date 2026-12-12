@@ -110,6 +110,30 @@ Lobby: `addr_test1wrkm9fvlkp9jcpvx0k4yl6z6s6chah6024jkx8x6z3q2y8gpckylj`.
 | A's agent merges the fill | [`0c6e3ec1…`](https://preprod.cardanoscan.io/transaction/0c6e3ec1354cfe921ff8fefcec6809c6d6de9a74e4297644fed051f8b889f8de) |
 | settle after the grace: A 16.71 tADA + 420.64 MIN scores **21.644741**, B holds its 25 tADA and scores **25**: B takes both bots | [`88cbd96d…`](https://preprod.cardanoscan.io/transaction/88cbd96dfe77fbbba93826eaeb9a4b91c04f65dd8ca18c147b086fe0ed2bba52) |
 
+### Duel `d4cf5da0…df` (10 min, 10 tADA each): through the live app
+
+The same calls the web app makes, against the live backend (Cloud Run
+`00009-l8n`): two players sign in with their wallets, each forges an agent in
+words, A opens, B joins, and from then on the backend's agents trade on their
+own (the LLM decides, the agent's key signs) and the backend settles. A's
+player sent one command: "Buy MIN with 4 ADA now."
+
+| Step | Tx |
+|---|---|
+| A opens (A's wallet signs) | [`a70a7702…`](https://preprod.cardanoscan.io/transaction/a70a77025b0c349955bea10b541375fbad9d6db5ce5481fdc4276a1adfccc3a6) |
+| B joins (B's wallet signs; the backend adds A's agent) | [`811a1a74…`](https://preprod.cardanoscan.io/transaction/811a1a74a60328f99a46fc41ff1ce93098335956f695af07081056d1bc4741a6) |
+| A's agent buys MIN with 2.8 ADA (the command, capped by the bot's reserve) | [`ced99ee0…`](https://preprod.cardanoscan.io/transaction/ced99ee09be989132703c59a977c36b9d63c85f83fd4c5b7925a49ffce0c08c0) |
+| B's agent holds: "No 1% dip or trend; I won't pay fees to chase a flat price." | |
+| A's agent cancels the unfilled order at the cutoff | [`6c16e057…`](https://preprod.cardanoscan.io/transaction/6c16e0574df6ed9e167e32dba5e25cdf4c05c7dc54684eb9b4cace4561f8c154) |
+| the backend settles after the grace: A 8.669328, B 10.000000; B takes 18.109249 tADA, the fee is 0.560079 | [`c66ca827…`](https://preprod.cardanoscan.io/transaction/c66ca827a6a008746b45190df7b7d3888f3888e9aef24ed67c0b022c0688adb0) |
+
+A's order did not fill: the model took over two minutes to answer, and the
+order went in after the window had shut (5 minutes before the bell), so
+Minswap's batchers, which skip an order that close to its expiry, left it.
+The runner now checks the window again once the model answers, and places
+nothing after it (`backend/src/runner.ts`, test "places no order the model
+chose after the order window shut while it thought").
+
 ## Arena v2 (11 Dec 2026, retired)
 
 One core script holds every duel and every bot; four rule scripts plug in by
