@@ -1,4 +1,4 @@
-import { mConStr0, mConStr1, pubKeyAddress, serializeAddressObj, serializeData } from "@meshsdk/core";
+import { mConStr0, mConStr1, mConStr2, pubKeyAddress, serializeAddressObj, serializeData } from "@meshsdk/core";
 import { addressToData } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
@@ -50,6 +50,9 @@ describe("prediction pool", () => {
         u(serializeData(mConStr1([mConStr0([ID, 7n, addressToData(F1)])]), "Mesh"), [stake], 4),
         u(serializeData(mConStr1([mConStr0([ID, 0n, addressToData(F2), 1n])]), "Mesh"), [stake], 5),
         u(undefined, [], 6),
+        // An intent for the book, and one holding a token (ignored: it can't be folded).
+        u(serializeData(mConStr2([mConStr0([ID, 1n, addressToData(F2)])]), "Mesh"), [], 7),
+        u(serializeData(mConStr2([mConStr0([ID, 1n, addressToData(F2)])]), "Mesh"), [stake], 8),
       ],
     } as never;
     const [entry, ...rest] = await P.listBooks(fetcher, pool, 0);
@@ -57,6 +60,15 @@ describe("prediction pool", () => {
     expect(entry.book).toMatchObject({ id: ID, duelId: "d0d0", closesAt: 1, resolveAfter: 2, refundAfter: 3, totalA: 5_000_000n, totalB: 0n, count: 1 });
     expect(entry.stakes).toHaveLength(1);
     expect(entry.stakes[0]).toMatchObject({ side: "a", fan: F1, lovelace: 5_000_000n });
+    expect(entry.intents).toHaveLength(1);
+    expect(entry.intents[0]).toMatchObject({ side: "b", fan: F2, lovelace: 5_000_000n });
+    expect(entry.intents[0].utxo.input.outputIndex).toBe(7);
     expect(await P.listBooks(fetcher, pool, 0, "eeee")).toHaveLength(0);
+  });
+
+  it("orders a fold's intents as the ledger orders inputs: tx hash, then index", () => {
+    const at = (txHash: string, outputIndex: number) => ({ utxo: { input: { txHash, outputIndex }, output: { address: "", amount: [] } } });
+    const xs = [at("bb".repeat(32), 0), at("aa".repeat(32), 10), at("aa".repeat(32), 2), at("0f".repeat(32), 5)];
+    expect(P.inputOrder(xs).map((x) => `${x.utxo.input.txHash.slice(0, 2)}#${x.utxo.input.outputIndex}`)).toEqual(["0f#5", "aa#2", "aa#10", "bb#0"]);
   });
 });

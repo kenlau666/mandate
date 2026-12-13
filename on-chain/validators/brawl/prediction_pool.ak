@@ -4,15 +4,21 @@
 //// subject to the laws of each fan's jurisdiction.
 ////
 //// Each duel's predictions have one **book**: a UTxO at this script holding the
-//// book token (`00` ‖ book id) and the totals. A stake is a UTxO here holding a
-//// stake token (`01` ‖ book id); it exists only because it registered in the
-//// book, in the same transaction that added it to the totals. The book id is a
+//// book token (`00` ‖ book id) and the totals. A fan predicts by sending an
+//// **intent** here: their tADA with the book, the side and their address, in a
+//// plain payment that runs no script, so any number of fans predict at once.
+//// The house **folds** pending intents into the book in batches: one tx turns
+//// each into a **stake** (the same tADA, side and fan, now holding a stake token
+//// `01` ‖ book id) and adds them all to the totals. A stake token exists only
+//// because its stake was folded in the tx that counted it. The book id is a
 //// hash of a UTxO the opening spends, so every book is unique.
 ////
 //// | Action                     | Who                    | Needs                                            |
 //// |----------------------------|------------------------|--------------------------------------------------|
 //// | mint `OpenBook { seed }`   | the house              | spends `seed`; one book, totals 0                |
-//// | book `Register`            | the fan, the house co-signs | before `closes_at`; one stake, totals updated; at most 10 |
+//// | book `Fold`                | the house              | before `closes_at`; each intent spent becomes its own stake, in order; totals updated; at most 10 |
+//// | intent `WithBook`          | (with a fold)          | its book is spent in the same tx                 |
+//// | intent `Cancel`            | the fan                | any time it has not been folded                  |
 //// | book `Payout { winner }`   | the house (the oracle) | after `resolve_after`, before `refund_after`; every stake of the book; each fan paid their share |
 //// | stake `WithBook`           | (with a payout)        | its book is spent in the same tx                 |
 //// | stake `Refund`             | the fan                | after `refund_after` (no payout can happen then) |
@@ -67,14 +73,19 @@ pub type Stake {
 pub type PoolDatum {
   BookDatum(Book)
   StakeDatum(Stake)
+  /// A fan's prediction not folded into its book yet: the stake it becomes.
+  IntentDatum(Stake)
 }
 
 pub type PoolAction {
-  Register
+  /// Fold pending intents into the book.
+  Fold
   /// 0: A won, 1: B won, 2: void (every stake back).
   Payout { winner: Int }
   WithBook
   Refund
+  /// A fan takes back an intent never folded.
+  Cancel
 }
 
 pub type MintAction {
@@ -228,28 +239,73 @@ fn open_book(
   }
 }
 
-fn register(
+/// Each intent (in input order) became the stake output at the same place,
+/// with the same fields and lovelace, holding the book's stake token.
+fn folded(
+  intents: List<(Stake, Output)>,
+  stakes: List<Output>,
+  policy: PolicyId,
+  id: ByteArray,
+) -> Bool {
+  when (intents, stakes) is {
+    ([], []) -> True
+    ([(s, i), ..rest], [o, ..os]) -> {
+      expect InlineDatum(d) = o.datum
+      expect StakeDatum(t): PoolDatum = d
+      and {
+        t == s,
+        holds_only(o, policy, stake_name(id)),
+        assets.lovelace_of(o.value) == assets.lovelace_of(i.value),
+        folded(rest, os, policy, id),
+      }
+    }
+    _ -> False
+  }
+}
+
+fn fold(
   house: VerificationKeyHash,
   b: Book,
   me: Input,
   policy: PolicyId,
   self: Transaction,
 ) -> Bool {
-  let outs = list.filter(self.outputs, fn(o) { at_pool(o, policy) })
-  let (next, stake) = when outs is {
-    [x, y] ->
-      if assets.quantity_of(x.value, policy, book_name(b.id)) == 1 {
-        (x, y)
+  // Every pool input but the book is an intent, in the ledger's input order.
+  let intents = list.filter_map(
+    self.inputs,
+    fn(i) {
+      if !at_pool(i.output, policy) || i.output_reference == me.output_reference {
+        None
       } else {
-        (y, x)
+        expect InlineDatum(d) = i.output.datum
+        expect IntentDatum(s): PoolDatum = d
+        Some((s, i.output))
       }
-    _ -> fail @"E_OUTPUTS"
+    },
+  )
+  // The pool's outputs: the book first, then one stake per intent, in order.
+  let (next, stakes) = when
+    list.filter(self.outputs, fn(o) { at_pool(o, policy) })
+  is {
+    [x, ..xs] -> (x, xs)
+    [] -> fail @"E_OUTPUTS"
   }
   expect InlineDatum(nd) = next.datum
   expect BookDatum(nb): PoolDatum = nd
-  expect InlineDatum(sd) = stake.datum
-  expect StakeDatum(s): PoolDatum = sd
-  let amount = assets.lovelace_of(stake.value)
+  let k = list.length(intents)
+  let sum = fn(side) {
+    list.foldl(
+      intents,
+      0,
+      fn(x, acc) {
+        if x.1st.side == side {
+          acc + assets.lovelace_of(x.2nd.value)
+        } else {
+          acc
+        }
+      },
+    )
+  }
   and {
     rule(signed(self, house), @"E_SIGNER"),
     rule(
@@ -259,39 +315,37 @@ fn register(
       },
       @"E_CLOSED",
     ),
+    rule(k >= 1, @"E_INTENTS"),
     rule(
-      list.count(self.inputs, fn(i) { at_pool(i.output, policy) }) == 1,
-      @"E_INPUTS",
+      list.all(
+        intents,
+        fn(x) {
+          let (s, o) = x
+          and {
+            s.book == b.id,
+            s.side == 0 || s.side == 1,
+            is_key(s.fan.payment_credential),
+            assets.flatten(assets.without_lovelace(o.value)) == [],
+            assets.lovelace_of(o.value) >= min_stake,
+          }
+        },
+      ),
+      @"E_INTENT",
     ),
-    rule(own_mint(self, policy) == [Pair(stake_name(b.id), 1)], @"E_MINT"),
+    rule(b.count + k <= max_stakes, @"E_FULL"),
+    rule(own_mint(self, policy) == [Pair(stake_name(b.id), k)], @"E_MINT"),
     rule(holds_only(next, policy, book_name(b.id)), @"E_BOOK"),
     rule(
       assets.lovelace_of(next.value) >= assets.lovelace_of(me.output.value),
       @"E_BOOK",
     ),
-    rule(holds_only(stake, policy, stake_name(b.id)), @"E_STAKE"),
-    rule(amount >= min_stake, @"E_STAKE"),
-    rule(
-      s.book == b.id && ( s.side == 0 || s.side == 1 ) && is_key(
-        s.fan.payment_credential,
-      ),
-      @"E_STAKE",
-    ),
-    rule(b.count + 1 <= max_stakes, @"E_FULL"),
+    rule(folded(intents, stakes, policy, b.id), @"E_STAKE"),
     rule(
       nb == Book {
         ..b,
-        total_a: if s.side == 0 {
-          b.total_a + amount
-        } else {
-          b.total_a
-        },
-        total_b: if s.side == 1 {
-          b.total_b + amount
-        } else {
-          b.total_b
-        },
-        count: b.count + 1,
+        total_a: b.total_a + sum(0),
+        total_b: b.total_b + sum(1),
+        count: b.count + k,
       },
       @"E_BOOK",
     ),
@@ -398,9 +452,8 @@ validator prediction_pool(house: VerificationKeyHash) {
             if qty < 0 {
               True
             } else {
-              // A stake token: only with its book's Register (which checks the rest).
+              // Stake tokens: only with their book's Fold (which checks the rest).
               and {
-                qty == 1,
                 bytearray.at(name, 0) == 1,
                 find_book(self.inputs, policy, bytearray.drop(name, 1)) != None,
               }
@@ -423,9 +476,9 @@ validator prediction_pool(house: VerificationKeyHash) {
     )
     expect Script(policy) = me.output.address.payment_credential
     when (d, action) is {
-      (BookDatum(b), Register) -> {
+      (BookDatum(b), Fold) -> {
         expect assets.quantity_of(me.output.value, policy, book_name(b.id)) == 1
-        register(house, b, me, policy, self)
+        fold(house, b, me, policy, self)
       }
       (BookDatum(b), Payout { winner }) -> {
         expect assets.quantity_of(me.output.value, policy, book_name(b.id)) == 1
@@ -433,6 +486,12 @@ validator prediction_pool(house: VerificationKeyHash) {
       }
       (StakeDatum(s), WithBook) ->
         rule(find_book(self.inputs, policy, s.book) != None, @"E_BOOK")
+      (IntentDatum(s), WithBook) ->
+        rule(find_book(self.inputs, policy, s.book) != None, @"E_BOOK")
+      (IntentDatum(s), Cancel) -> {
+        expect VerificationKey(fan_key) = s.fan.payment_credential
+        rule(signed(self, fan_key), @"E_SIGNER")
+      }
       (StakeDatum(s), Refund) -> {
         expect VerificationKey(fan_key) = s.fan.payment_credential
         expect Some(b) = find_book(self.reference_inputs, policy, s.book)

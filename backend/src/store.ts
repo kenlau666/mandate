@@ -145,7 +145,7 @@ export interface DuelRecord {
   /** The fans' predictions, once paid out (or returned): who won, the payout tx, the totals and each fan's share, lovelace as strings. */
   predictions?: PredictionsResult;
   /** The house's txs for the duel's book, kept so a restart or a stale read neither opens a second book nor loses a payout. */
-  predictionTxs?: { open?: { hash: string; at: number }; payouts?: { hash: string; at: number; result: PredictionsResult }[] };
+  predictionTxs?: { open?: { hash: string; at: number; bookId?: string }; payouts?: { hash: string; at: number; result: PredictionsResult }[] };
   updatedAt: number;
 }
 

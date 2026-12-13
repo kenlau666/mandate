@@ -1,15 +1,18 @@
 /**
  * Fans' predictions on preprod, from a script: the oracle opens a book, fans
- * of the public test phrase register stakes on both sides, then one payout
- * pays the winning side's fans, or each fan takes their stake back after the
- * book's deadline.
+ * of the public test phrase send intents on both sides (plain payments, no
+ * script, many in the same block), the oracle folds them into the book in one
+ * tx, then one payout pays the winning side's fans. A fan cancels an intent
+ * never folded, and takes a stake back after the book's deadline.
  *
  *   npx tsx scripts/predictions-preprod.ts open [closeMin] [refundMin]  # a new book (default: closes in 8 min, refunds after 120)
- *   npx tsx scripts/predictions-preprod.ts stake a 2 [account]          # fan (account 0, 1, …) backs A with 2 tADA
- *   npx tsx scripts/predictions-preprod.ts list                         # the book and its stakes
+ *   npx tsx scripts/predictions-preprod.ts predict a 2 [account]        # fan (account 0, 1, …) sends an intent backing A with 2 tADA
+ *   npx tsx scripts/predictions-preprod.ts fold                         # the oracle folds pending intents into the book (up to 10 stakes)
+ *   npx tsx scripts/predictions-preprod.ts cancel                       # each fan with an intent left unfolded takes it back
+ *   npx tsx scripts/predictions-preprod.ts list                         # the book, its stakes and pending intents
  *   npx tsx scripts/predictions-preprod.ts payout a                     # after the close: pay A's fans (a | b | void)
  *   npx tsx scripts/predictions-preprod.ts refund [account]             # after the deadline: the fan takes their stakes back
- *   npx tsx scripts/predictions-preprod.ts full                         # open, 10 stakes from two fans, wait, pay out
+ *   npx tsx scripts/predictions-preprod.ts full                         # open; 11 intents from 5 fans; fold 10 in one tx; cancel the 11th; pay out
  *
  * The oracle is the arena house (ARENA_HOUSE_MNEMONIC) when its phrase is set,
  * else account 5 of the public phrase: a test pool of its own. The live backend
@@ -92,15 +95,30 @@ async function open(closeMin: number, refundMin: number) {
   await send(`open book ${built.bookId.slice(0, 10)}… (closes in ${closeMin} min)`, built.txHex, [house]);
 }
 
-async function stake(side: P.Side, ada: number, account: number) {
+async function predict(side: P.Side, ada: number, account: number) {
   const fan = await wallet(account);
-  // The book is spent by each registration: wait until the last one shows.
+  const built = await P.buildIntent({ fetcher: provider, networkId: 0, pool, wallet: await input(fan), bookId: saved().book, side, amount: BigInt(Math.round(ada * 1e6)) });
+  return send(`fan ${account} sends an intent: ${side.toUpperCase()}, ${ada} tADA`, built.txHex, [fan]);
+}
+
+async function fold() {
   const e = await entry();
-  const built = await P.buildRegister({
-    fetcher: provider, networkId: 0, pool, housePkh: house.pkh, wallet: await input(fan),
-    book: e.book, side, amount: BigInt(Math.round(ada * 1e6)), now: Date.now(),
-  });
-  await send(`fan ${account} backs ${side.toUpperCase()} with ${ada} tADA (stake ${e.book.count + 1})`, built.txHex, [fan, house]);
+  const built = await P.buildFold({ fetcher: provider, networkId: 0, pool, housePkh: house.pkh, house: await input(house), book: e.book, intents: e.intents, now: Date.now() });
+  await send(`fold ${built.folded.length} of ${e.intents.length} pending intents into the book (stakes ${e.book.count + 1}–${e.book.count + built.folded.length})`, built.txHex, [house]);
+}
+
+/** Each fan (accounts 0–5) with intents for the saved book still pending takes them back. */
+async function cancel() {
+  const book = saved().book;
+  const left = (await P.readPool(provider, pool, 0)).intents.filter((x) => x.book === book);
+  if (!left.length) return console.log("no intents left to cancel");
+  for (let a = 0; a <= 5; a++) {
+    const fan = await wallet(a);
+    const mine = left.filter((x) => deserializeAddress(x.fan).pubKeyHash === fan.pkh);
+    if (!mine.length) continue;
+    const built = await P.buildCancel({ fetcher: provider, networkId: 0, pool, wallet: await input(fan), intents: mine });
+    await send(`fan ${a} cancels ${mine.length} intent(s) never folded`, built.txHex, [fan]);
+  }
 }
 
 async function list() {
@@ -109,6 +127,7 @@ async function list() {
   console.log(`pool ${pool.address}\nbook ${b.id}: A ${Number(b.totalA) / 1e6} tADA, B ${Number(b.totalB) / 1e6} tADA, ${b.count} stakes; the chain shows ${e.stakes.length}`);
   console.log(`closes ${new Date(b.closesAt).toISOString()}  pays after ${new Date(b.resolveAfter).toISOString()}  refunds after ${new Date(b.refundAfter).toISOString()}`);
   for (const s of e.stakes) console.log(`  ${s.side.toUpperCase()} ${Number(s.lovelace) / 1e6} tADA  ${s.fan.slice(0, 24)}…`);
+  for (const s of e.intents) console.log(`  pending: ${s.side.toUpperCase()} ${Number(s.lovelace) / 1e6} tADA  ${s.fan.slice(0, 24)}…`);
 }
 
 async function payout(winner: P.Winner) {
@@ -132,14 +151,26 @@ async function refund(account: number) {
 
 const [cmd, a1, a2, a3] = process.argv.slice(2);
 if (cmd === "open") await open(Number(a1 ?? 8), Number(a2 ?? 120));
-else if (cmd === "stake") await stake((a1 ?? "a") as P.Side, Number(a2 ?? 2), Number(a3 ?? 0));
+else if (cmd === "predict") await predict((a1 ?? "a") as P.Side, Number(a2 ?? 2), Number(a3 ?? 0));
+else if (cmd === "fold") await fold();
+else if (cmd === "cancel") await cancel();
 else if (cmd === "list") await list();
 else if (cmd === "payout") await payout((a1 ?? "a") as P.Winner);
 else if (cmd === "refund") await refund(Number(a1 ?? 0));
 else if (cmd === "full") {
-  await open(Number(a1 ?? 9), 120);
-  // Ten stakes, the most a book takes: fan 0 on A (6 × 2 tADA), fan 1 on B (4 × 3 tADA).
-  for (let i = 0; i < 10; i++) await stake(i % 5 < 3 ? "a" : "b", i % 5 < 3 ? 2 : 3, i % 5 < 3 ? 0 : 1);
+  await open(Number(a1 ?? 15), 120);
+  // Five fans at once, twice: intents run no script and touch no shared UTxO, so they land together.
+  const round = (sides: P.Side[]) => Promise.all(sides.map((side, account) => predict(side, side === "a" ? 2 : 3, account)));
+  await round(["a", "b", "a", "b", "a"]);
+  await sleep(30_000); // the provider shows the fans' change a little after the tx lands
+  await round(["a", "b", "a", "b", "a"]);
+  await sleep(30_000);
+  // An 11th, beyond the book's 10: the fold leaves one, and its fan takes it back.
+  await predict("b", 2, 1);
   await list();
+  await fold();
+  await sleep(20_000); // let the provider show the folded intents as spent
+  await list();
+  await cancel();
   await payout("a");
-} else console.log("usage: open [closeMin] [refundMin] | stake <a|b> <tADA> [account] | list | payout <a|b|void> | refund [account] | full");
+} else console.log("usage: open [closeMin] [refundMin] | predict <a|b> <tADA> [account] | fold | cancel | list | payout <a|b|void> | refund [account] | full");

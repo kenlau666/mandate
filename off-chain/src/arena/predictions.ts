@@ -4,11 +4,13 @@
 // to the laws of each fan's jurisdiction.
 //
 // Each duel's predictions have one book: a UTxO holding the book token and
-// the totals. A stake registers in the book (the fan pays, the house
-// co-signs); one payout, after the bell, spends the book and every stake and
-// pays the winning side's fans the whole pot. The house says who won; the
-// script makes sure it pays every fan their share and keeps nothing. If it
-// never pays, each fan takes their stake back after the book's deadline.
+// the totals. A fan predicts by sending an intent to the pool (a plain payment
+// that runs no script, so fans never wait on each other); the house folds
+// pending intents into the book in batches, each becoming a stake for the same
+// fan, side and tADA. One payout, after the bell, spends the book and every
+// stake and pays the winning side's fans the whole pot, for the side the house
+// names. A fan cancels an intent never folded at any time, and takes a stake
+// back after the book's deadline if the house never paid.
 
 import {
   type Data,
@@ -21,6 +23,7 @@ import {
   deserializeAddress,
   deserializeDatum,
   guard,
+  mConStr,
   mConStr0,
   mConStr1,
   mConStr2,
@@ -110,17 +113,22 @@ export interface Stake {
   fan: string;
   lovelace: bigint;
 }
+/** A fan's prediction not folded into its book yet: the stake it becomes. */
+export type Intent = Stake;
 
 const bookToData = (b: Book): Data =>
   mConStr0([
     mConStr0([b.id, b.duelId, BigInt(b.closesAt), BigInt(b.resolveAfter), BigInt(b.refundAfter), b.totalA, b.totalB, BigInt(b.count)]),
   ]);
-const stakeToData = (book: string, side: Side, fan: string): Data => mConStr1([mConStr0([book, BigInt(side === "a" ? 0 : 1), addressToData(fan)])]);
+const fields = (book: string, side: Side, fan: string): Data => mConStr0([book, BigInt(side === "a" ? 0 : 1), addressToData(fan)]);
+const stakeToData = (book: string, side: Side, fan: string): Data => mConStr1([fields(book, side, fan)]);
+const intentToData = (book: string, side: Side, fan: string): Data => mConStr2([fields(book, side, fan)]);
 
-const REGISTER = mConStr0([]);
+const FOLD = mConStr0([]);
 const PAYOUT = (w: Winner): Data => mConStr1([BigInt(w === "a" ? 0 : w === "b" ? 1 : 2)]);
 const WITH_BOOK = mConStr2([]);
 const REFUND = mConStr3([]);
+const CANCEL = mConStr(4, []);
 const OPEN_BOOK = (seed: TxInput): Data => mConStr0([mOutputReference(seed.txHash, seed.outputIndex)]);
 const TOKENS = mConStr1([]);
 
@@ -140,8 +148,8 @@ function holdsOnly(u: UTxO, unit: string): boolean {
 }
 const lovelaceOf = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
 
-/** A UTxO's datum as a book or a stake, as strictly as the script reads it; else undefined. */
-export function readUtxo(u: UTxO, p: Pool, networkId: 0 | 1): { book?: BookUtxo; stake?: Stake } {
+/** A UTxO's datum as a book, a stake or an intent, as strictly as the script reads it; else undefined. */
+export function readUtxo(u: UTxO, p: Pool, networkId: 0 | 1): { book?: BookUtxo; stake?: Stake; intent?: Intent } {
   try {
     if (!u.output.plutusData) return {};
     const j = deserializeDatum(u.output.plutusData) as Json;
@@ -166,15 +174,17 @@ export function readUtxo(u: UTxO, p: Pool, networkId: 0 | 1): { book?: BookUtxo;
         },
       };
     }
-    if (con(j, 1, 1)) {
+    if (con(j, 1, 1) || con(j, 2, 1)) {
       const f = j.fields![0];
       if (!con(f, 0, 3)) return {};
       const [book, side, fan] = f.fields!;
       if (!isBytes(book, 28) || !isInt(side) || (Number(side.int) !== 0 && Number(side.int) !== 1)) return {};
       const addr = serializeAddressObj(fan as AddressJson, networkId);
       if (!deserializeAddress(addr).pubKeyHash) return {};
+      const it: Stake = { utxo: u, book: book.bytes, side: Number(side.int) === 0 ? "a" : "b", fan: addr, lovelace: lovelaceOf(u) };
+      if (Number(j.constructor) === 2) return u.output.amount.every((a) => a.unit === "lovelace") ? { intent: it } : {};
       if (!holdsOnly(u, p.hash + stakeName(book.bytes))) return {};
-      return { stake: { utxo: u, book: book.bytes, side: Number(side.int) === 0 ? "a" : "b", fan: addr, lovelace: lovelaceOf(u) } };
+      return { stake: it };
     }
   } catch {
     /* not ours */
@@ -185,19 +195,37 @@ export function readUtxo(u: UTxO, p: Pool, networkId: 0 | 1): { book?: BookUtxo;
 export interface Entry {
   book: BookUtxo;
   stakes: Stake[];
+  /** Intents naming this book, not folded yet. */
+  intents: Intent[];
 }
 
-/** Every book in the pool (or one duel's), with the stakes registered in it that the chain shows. */
-export async function listBooks(fetcher: IFetcher, p: Pool, networkId: 0 | 1, duelId?: string): Promise<Entry[]> {
+/** The whole pool as the chain shows it: each book with its stakes and pending intents, and every intent. */
+export async function readPool(fetcher: IFetcher, p: Pool, networkId: 0 | 1): Promise<{ entries: Entry[]; intents: Intent[] }> {
   const us = await fetcher.fetchAddressUTxOs(p.address);
   const books: BookUtxo[] = [];
   const stakes: Stake[] = [];
+  const intents: Intent[] = [];
   for (const u of us) {
     const r = readUtxo(u, p, networkId);
-    if (r.book && (duelId === undefined || r.book.duelId === duelId)) books.push(r.book);
+    if (r.book) books.push(r.book);
     if (r.stake) stakes.push(r.stake);
+    if (r.intent) intents.push(r.intent);
   }
-  return books.map((book) => ({ book, stakes: stakes.filter((s) => s.book === book.id) }));
+  const entries = books.map((book) => ({ book, stakes: stakes.filter((s) => s.book === book.id), intents: intents.filter((s) => s.book === book.id) }));
+  return { entries, intents };
+}
+
+/** Every book in the pool (or one duel's), with the stakes and pending intents the chain shows. */
+export async function listBooks(fetcher: IFetcher, p: Pool, networkId: 0 | 1, duelId?: string): Promise<Entry[]> {
+  const { entries } = await readPool(fetcher, p, networkId);
+  return entries.filter((e) => duelId === undefined || e.book.duelId === duelId);
+}
+
+/** The ledger's order of inputs: by tx hash, then output index. A fold's stakes follow its intents in it. */
+export function inputOrder<T extends { utxo: UTxO }>(xs: T[]): T[] {
+  return [...xs].sort((x, y) =>
+    x.utxo.input.txHash === y.utxo.input.txHash ? x.utxo.input.outputIndex - y.utxo.input.outputIndex : x.utxo.input.txHash < y.utxo.input.txHash ? -1 : 1,
+  );
 }
 
 /**
@@ -260,46 +288,94 @@ export async function buildOpenBook(p: {
   return { txHex: built.tx, signers: built.signers.keyHashes, bookId: id };
 }
 
-/** A fan registers a stake on `side`: the fan's wallet pays and signs, the house co-signs. */
-export async function buildRegister(p: {
+/**
+ * A fan's prediction: an intent at the pool with their tADA, for the house to
+ * fold into the book. A plain payment from the fan's wallet: no script runs, and
+ * only the fan signs.
+ */
+export async function buildIntent(p: {
+  fetcher: IFetcher;
+  networkId: 0 | 1;
+  pool: Pool;
+  wallet: WalletInput;
+  bookId: string;
+  side: Side;
+  amount: bigint;
+}): Promise<Built> {
+  if (p.amount < MIN_STAKE || p.amount > MAX_STAKE) throw new Error(`A prediction is ${MIN_STAKE / 1_000_000n} to ${MAX_STAKE / 1_000_000n} tADA`);
+  if (!deserializeAddress(p.wallet.changeAddress).pubKeyHash) throw new Error("The wallet's address has no key: the pool could not pay it back");
+  const parts: PartEntry[] = [
+    output({
+      label: "intent",
+      address: p.pool.address,
+      value: { lovelace: p.amount },
+      datum: { type: "inline", data: intentToData(p.bookId, p.side, p.wallet.changeAddress) },
+    }),
+  ];
+  const built = await builder(p.fetcher, p.networkId).build(parts, { payer: { changeAddress: p.wallet.changeAddress, utxos: p.wallet.utxos } });
+  return { txHex: built.tx, signers: built.signers.keyHashes };
+}
+
+/**
+ * The house folds pending intents into the book, in one tx: each becomes a
+ * stake for the same fan, side and tADA, and the totals rise by exactly them.
+ * Takes `intents` in the ledger's input order, up to the book's room.
+ */
+export async function buildFold(p: {
   fetcher: IFetcher;
   networkId: 0 | 1;
   pool: Pool;
   housePkh: string;
-  wallet: WalletInput;
+  house: WalletInput;
   book: BookUtxo;
-  side: Side;
-  amount: bigint;
+  intents: Intent[];
   now: number;
-}): Promise<Built> {
+}): Promise<Built & { folded: Intent[] }> {
   const b = p.book;
-  if (p.amount < MIN_STAKE || p.amount > MAX_STAKE) throw new Error(`A prediction is ${MIN_STAKE / 1_000_000n} to ${MAX_STAKE / 1_000_000n} tADA`);
-  if (b.count >= MAX_STAKES) throw new Error("This duel's predictions are full");
-  const until = second(Math.min(b.closesAt, p.now + 10 * 60_000));
+  const room = MAX_STAKES - b.count;
+  const folded = inputOrder(
+    p.intents.filter((x) => x.book === b.id && x.lovelace >= MIN_STAKE && x.utxo.output.amount.every((a) => a.unit === "lovelace")),
+  ).slice(0, Math.max(room, 0));
+  if (!folded.length) throw new Error(room <= 0 ? "This duel's predictions are full" : "No intents to fold");
+  const until = second(Math.min(b.closesAt, p.now + 2 * 60_000));
   if (until <= p.now) throw new Error("Predictions are closed for this duel");
-  const fan = deserializeAddress(p.wallet.changeAddress).pubKeyHash;
-  if (!fan) throw new Error("The wallet's address has no key: the pool could not refund it");
-  // The house co-signs: it must never sign for its own UTxOs a client sent as the fan's.
-  if (p.wallet.utxos.some((u) => deserializeAddress(u.output.address).pubKeyHash === p.housePkh)) throw new Error("That wallet lists the house's UTxOs");
+  const sum = (side: Side) => folded.filter((x) => x.side === side).reduce((t, x) => t + x.lovelace, 0n);
+  const next: Book = { ...b, totalA: b.totalA + sum("a"), totalB: b.totalB + sum("b"), count: b.count + folded.length };
   const script = { code: p.pool.code, version: "V3" as const };
-  const next: Book = { ...b, totalA: b.totalA + (p.side === "a" ? p.amount : 0n), totalB: b.totalB + (p.side === "b" ? p.amount : 0n), count: b.count + 1 };
   const parts: PartEntry[] = [
-    spend.plutus({ utxo: b.utxo, script, datum: "inline", redeemer: { data: REGISTER } }),
-    mint.plutus({ script, redeemer: { data: TOKENS }, assets: { [stakeName(b.id)]: 1n } }),
+    spend.plutus({ utxo: b.utxo, script, datum: "inline", redeemer: { data: FOLD } }),
+    ...folded.map((x) => spend.plutus({ utxo: x.utxo, script, datum: "inline", redeemer: { data: WITH_BOOK } })),
+    mint.plutus({ script, redeemer: { data: TOKENS }, assets: { [stakeName(b.id)]: BigInt(folded.length) } }),
     output({
       label: "book",
       address: p.pool.address,
       value: { lovelace: lovelaceOf(b.utxo), [p.pool.hash + bookName(b.id)]: 1n },
       datum: { type: "inline", data: bookToData(next) },
     }),
-    output({
-      label: "stake",
-      address: p.pool.address,
-      value: { lovelace: p.amount, [p.pool.hash + stakeName(b.id)]: 1n },
-      datum: { type: "inline", data: stakeToData(b.id, p.side, p.wallet.changeAddress) },
-    }),
+    ...folded.map((x, i) =>
+      output({
+        label: `stake-${i}`,
+        address: p.pool.address,
+        value: { lovelace: x.lovelace, [p.pool.hash + stakeName(b.id)]: 1n },
+        datum: { type: "inline", data: stakeToData(b.id, x.side, x.fan) },
+      }),
+    ),
     validity({ until }),
     guard.pubKey({ keyHash: p.housePkh }),
+  ];
+  const built = await builder(p.fetcher, p.networkId).build(parts, { payer: { changeAddress: p.house.changeAddress, utxos: p.house.utxos } });
+  return { txHex: built.tx, signers: built.signers.keyHashes, folded };
+}
+
+/** A fan takes back their intents never folded, at any time: their wallet signs. */
+export async function buildCancel(p: { fetcher: IFetcher; networkId: 0 | 1; pool: Pool; wallet: WalletInput; intents: Intent[] }): Promise<Built> {
+  const fan = deserializeAddress(p.wallet.changeAddress).pubKeyHash;
+  const mine = p.intents.filter((x) => deserializeAddress(x.fan).pubKeyHash === fan);
+  if (!fan || !mine.length) throw new Error("No pending predictions of yours to cancel");
+  const script = { code: p.pool.code, version: "V3" as const };
+  // The intents' tADA comes back as the wallet's change: no output of its own, so a near-empty wallet can still cancel.
+  const parts: PartEntry[] = [
+    ...mine.map((x) => spend.plutus({ utxo: x.utxo, script, datum: "inline", redeemer: { data: CANCEL } })),
     guard.pubKey({ keyHash: fan }),
   ];
   const built = await builder(p.fetcher, p.networkId).build(parts, { payer: { changeAddress: p.wallet.changeAddress, utxos: p.wallet.utxos } });

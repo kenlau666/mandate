@@ -74,6 +74,8 @@ export interface FanSplit {
   closesAt: number | null;
   totals: { a: number; b: number };
   count: { a: number; b: number };
+  /** Predictions sent but not counted in the book yet (the house folds them in about a block). Absent on older servers. */
+  pending?: { a: number; b: number };
 }
 
 /** The fans' predictions on a duel, for the duel page: the split, the caller's own, and the payout. */
@@ -82,9 +84,12 @@ export interface Predictions extends FanSplit {
   max: number;
   /** The prediction pool's address on the real arena (null on the fake one). */
   pool: string | null;
-  mine: { side: Side; ada: number; refundAfter: number }[];
+  /** The caller's own: stakes in the book, and `pending` ones not counted yet. */
+  mine: { side: Side; ada: number; refundAfter?: number; pending?: boolean }[];
   /** The caller can take their stake back: the deadline passed and the house never paid out. */
   refundable: boolean;
+  /** The caller has predictions not counted yet, which they may take back at any time. */
+  cancelable?: boolean;
   resolved: { winner: Side | "void"; txHash: string | null; paid: { fan: string; ada: number }[] } | null;
   notice: string;
 }
@@ -188,7 +193,9 @@ export const arenaApi = {
   predict: (id: string, body: { side: Side; amountAda: number; wallet: WalletInput }) => r<Built & { notice: string }>("POST", `/api/duels/${id}/predictions`, body),
   /** The fan's own stake back, once past the book's deadline (the house never paid out). */
   refundPrediction: (id: string, body: { wallet: WalletInput }) => r<Built>("POST", `/api/duels/${id}/predictions/refund`, body),
-  /** Submit a signed registration (the server co-signs it) or refund. */
+  /** The fan's own predictions not counted yet, back (on the practice arena, at once: no tx). */
+  cancelPrediction: (id: string, body: { wallet: WalletInput }) => r<Partial<Built> & { cancelled?: boolean }>("POST", `/api/duels/${id}/predictions/cancel`, body),
+  /** Submit a signed prediction, cancel or refund (the house signs none of them). */
   predictSubmit: (id: string, txHex: string) => r<{ txHash: string }>("POST", `/api/duels/${id}/predictions/submit`, { txHex }),
   /** The fans' split, or null when the server has none for this duel (any status but 200). */
   async fanSplit(id: string): Promise<FanSplit | null> {

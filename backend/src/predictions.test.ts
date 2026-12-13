@@ -6,7 +6,7 @@ import { KoiosProvider, MeshWallet, deserializeAddress } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
 import { createApp } from "./app.js";
-import { chainUtxos } from "./predictions.js";
+import { chainUtxos, foldable } from "./predictions.js";
 import { fakeArena } from "./arena.js";
 import { fakeSign } from "./arena-fake.js";
 import type { Chain } from "./config.js";
@@ -73,13 +73,13 @@ async function rig() {
     const built = await who.call("POST", `/api/duels/${id}/predictions`, { side, amountAda, wallet: who.w });
     return who.call("POST", `/api/duels/${id}/predictions/submit`, { txHex: fakeSign(built.txHex, who.pkh) });
   };
-  const view = async () => (await app.request(`/api/duels/${id}/predictions`)).json();
+  const view = async (who?: typeof fan1) => (who ? who.call("GET", `/api/duels/${id}/predictions`) : (await app.request(`/api/duels/${id}/predictions`)).json());
   const join = async () => {
     const j = await bob.call("POST", `/api/duels/${id}/join`, { agentId: beta.id, wallet: bob.w });
     await bob.call("POST", `/api/duels/${id}/submit`, { txHex: fakeSign(j.txHex, bob.pkh) });
     await tick(4000);
   };
-  return { app, alice, bob, fan1, fan2, fan3, tick, back, view, join, id };
+  return { app, alice, bob, fan1, fan2, fan3, tick, back, view, join, id, fold: () => fans.sweep() };
 }
 
 describe("fans' predictions", () => {
@@ -91,13 +91,18 @@ describe("fans' predictions", () => {
     expect(await view()).toMatchObject({ open: true, totals: { a: 0, b: 0 } });
   }, 60_000);
 
-  it("takes one stake per fan on either side, shows the split, and refuses the players", async () => {
-    const { alice, bob, fan1, fan2, back, view, join, id } = await rig();
+  it("takes one stake per fan on either side, folded in a batch, shows the split, and refuses the players", async () => {
+    const { alice, bob, fan1, fan2, back, view, join, id, fold } = await rig();
     await join();
+    // Both fans predict at once: each is pending until the house folds them.
     await back(fan1, "a", 4);
     await back(fan2, "b", 6);
+    expect(await view()).toMatchObject({ totals: { a: 0, b: 0 }, pending: { a: 1, b: 1 } });
+    expect((await view(fan1)).mine).toEqual([{ side: "a", ada: 4, pending: true }]);
+    await fold();
     const v = await view();
-    expect(v).toMatchObject({ open: true, totals: { a: 4, b: 6 }, count: { a: 1, b: 1 } });
+    expect(v).toMatchObject({ open: true, totals: { a: 4, b: 6 }, count: { a: 1, b: 1 }, pending: { a: 0, b: 0 } });
+    expect((await view(fan1)).mine).toMatchObject([{ side: "a", ada: 4 }]);
     expect(v.notice).toMatch(/jurisdiction/);
     await expect(back(fan1, "b", 3)).rejects.toThrow(/already back/);
     await expect(back(alice, "b", 5)).rejects.toThrow(/own duel/);
@@ -116,10 +121,11 @@ describe("fans' predictions", () => {
   }, 60_000);
 
   it("closes at half-time, then pays the winning side's fans once the duel settles", async () => {
-    const { app, fan1, fan2, fan3, tick, back, view, join, id } = await rig();
+    const { app, fan1, fan2, fan3, tick, back, view, join, id, fold } = await rig();
     await join();
     await back(fan1, "a", 4);
     await back(fan2, "b", 6);
+    await fold();
     await tick(6 * 60_000);
     expect((await view()).open).toBe(false);
     await expect(back(fan3, "a", 3)).rejects.toThrow(/not open/);
@@ -156,5 +162,28 @@ describe("fans' predictions", () => {
     expect(mine.output.amount).toEqual([{ unit: "lovelace", quantity: "9000000" }]);
     // Unknown refs and junk are dropped.
     expect(await chainUtxos(fetcher, [forged(tx("9"), "1"), { input: { txHash: "zz", outputIndex: 0 } }, null], house.pkh)).toEqual([]);
+  });
+
+  it("lets a fan cancel a prediction not counted yet", async () => {
+    const { fan1, back, view, join, id, fold } = await rig();
+    await join();
+    await back(fan1, "a", 4);
+    expect((await view(fan1)).cancelable).toBe(true);
+    await fan1.call("POST", `/api/duels/${id}/predictions/cancel`, { wallet: fan1.w });
+    await fold();
+    expect(await view()).toMatchObject({ totals: { a: 0, b: 0 }, pending: { a: 0, b: 0 } });
+    // And may predict again.
+    await back(fan1, "b", 3);
+    await fold();
+    expect(await view()).toMatchObject({ totals: { a: 0, b: 3 } });
+  }, 60_000);
+
+  it("folds only what the app's rules allow, in order, up to the book's room", () => {
+    const x = (fanPkh: string, ada: number) => ({ fan: `addr_${fanPkh}`, fanPkh, side: "a" as const, lovelace: BigInt(ada) * 1_000_000n });
+    const intents = [x("p1", 5), x("f1", 5), x("f2", 1), x("f3", 51), x("f1", 3), x("f4", 2), x("f5", 2), x("f6", 2)];
+    const stakes = [x("f5", 2)];
+    // A player's, a duplicate fan's, one already staked, and out-of-range amounts stay pending.
+    expect(foldable(intents, stakes, new Set(["p1"]), 10).map((i) => i.fanPkh)).toEqual(["f1", "f4", "f6"]);
+    expect(foldable(intents, stakes, new Set(["p1"]), 2).map((i) => i.fanPkh)).toEqual(["f1", "f4"]);
   });
 });

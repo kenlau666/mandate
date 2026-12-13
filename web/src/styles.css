@@ -707,6 +707,7 @@ html.overlay-mode, html.overlay-mode body { background: transparent !important; 
 .predict-a, .predict-b { display: flex; align-items: center; padding: 0 8px; white-space: nowrap; overflow: hidden; min-width: 0; transition: width 0.4s; }
 .predict-a { background: var(--a); color: #fff; }
 .predict-b { background: var(--b); color: #fff; justify-content: flex-end; }
+.predict-pending { color: var(--gold, #ffd23f); font-family: var(--px); font-size: 8px; animation: blink 1.2s steps(2) infinite; }
 .predict-pick { display: flex; gap: 12px; flex-wrap: wrap; }
 .predict-side { flex: 1; }
 .predict-side.corner-a.on { background: var(--a); }
