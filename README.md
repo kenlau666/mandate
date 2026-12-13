@@ -249,6 +249,22 @@ The script is parameterised by the house key, so each backend has its own pool; 
 
 Each smart-wallet bot deploys its own instances of its validators, parameterised by one-shot seeds, so their addresses and policy IDs are per bot. `cd off-chain && npm start -- describe <definition.json>` prints one bot's script hashes, policy IDs and addresses.
 
+The demo bot on preprod (created 11 Dec 2026; its owner is account 0 of the public test phrase "summer" ×24, so it is a test account, not a vault):
+
+| Script | Hash / policy ID | Address |
+|---|---|---|
+| smart_wallet (spend) | `c13c36577f5336efbfcbc2e6fa80cda0addef752d3a8720fddb18546` | `addr_test1wrqncdjh0afndmale0pwd75qeks2mhhh2tf6sus0mkcc23s60vdht` |
+| smart_wallet NFT policy | `c13c36577f5336efbfcbc2e6fa80cda0addef752d3a8720fddb18546` | `unit c13c36577f5336efbfcbc2e6fa80cda0addef752d3a8720fddb1854657414c4c4554` |
+| settings (spend) | `0934520453f73fde8297e53309574ac34f46b758a6887f112fdd5ef6` | `addr_test1wqyng5sy20mnlh5zjljnxz2hftp5734htzngslc39lw4aas5az023` |
+| settings NFT policy | `0934520453f73fde8297e53309574ac34f46b758a6887f112fdd5ef6` | `unit 0934520453f73fde8297e53309574ac34f46b758a6887f112fdd5ef673657474696e6773` |
+| budget (withdraw) | `d3e0316b2ae6da73a92c7fc765c141d2a65180c8ddfefa57a0fae1fa` | `stake_test17rf7qvtt9tnd5uaf93luwewpg8f2v5vqerwla7jh5rawr7sagf7nw` |
+| payees (withdraw) | `5cd5250db193276f4512de5b634b33ff9a2f28ca78e6123f804fc585` | `stake_test17pwd2fgdkxfjwm69zt09kc6tx0le5tegefuwvy3lsp8utpgpgval9` |
+| txFee (withdraw) | `6f440e5e67045c83d737c2b02945c5baf85e3afec41574b40b539981` | `stake_test17ph5grj7vuz9eq7hxlptq229cka0sh36lmzp2a95pdfenqg9y5vqn` |
+| guard (withdraw) | `41731a9d52f8e98d6beb7d495df47e3705a3e6f1e191ddac67e3201e` | `stake_test17pqhxx5a2tuwnrttad75jh050cmstglx78serhdvvl3jq8svj6zuz` |
+| revoked (withdraw) | `d7c55d00a79a54b56f57b5ed715aba039bba1d7eb3fb501ef8384c02` | `stake_test17rtu2hgq57d9fdt027676u26hgpehwsa06elk5q7lquycqskm6sa6` |
+| inbox (spend) | `5386670a278d7fe1ea2eea6d37ac7636f2bcc1f8f6a95372ccd1ab8a` | `addr_test1wpfcvec2y7xhlc029m4x6davwcm090xplrm2j5mjeng6hzs3mx2jm` |
+| refs (spend) | `ad9beb5c8d74ecb7397786cfe2ae74aed35fdd294434b502da74b42e` | `addr_test1wzkeh66u346wedeew7rvlc4wwjhdxh7a99zrfdgzmf6tgtsm78nm3` |
+
 ### Minswap V2 (third party, what the bots trade on)
 
 The only DEX we found live on preprod; more can be added (see the overview).
