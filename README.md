@@ -63,6 +63,8 @@ Outside the arena, you can also run one bot on its own, in a ContractsLibrary sm
 
 ## How it works
 
+![Bot Brawl architecture: who holds a key off-chain; the arena and its four rule scripts referee every duel on Cardano preprod; fans' predictions in prediction_pool; a trade signed by a bot's own agent fills, one signed by the other agent is refused](docs/architecture.png)
+
 ### The arena
 
 ```
